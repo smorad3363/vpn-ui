@@ -726,7 +726,16 @@ obtain_letsencrypt_cert() {
 
 # 1) Update. The binary owns the whole flow (version check, DB backup, swap,
 #    restart), including refreshing THIS script from the release it installs.
-item_update() { "$BIN" update || warn "update did not complete."; }
+item_update() {
+    local script
+    script="$(mktemp)" || return 1
+    if curl -fsSL --retry 3 https://raw.githubusercontent.com/smorad3363/vpn-ui/main/deploy.sh -o "$script"; then
+        bash "$script" || warn "update did not complete."
+    else
+        warn "could not download custom installer."
+    fi
+    rm -f "$script"
+}
 
 # 2) Un-Install. The binary prompts for confirmation and removes /usr/bin/vpn-ui
 #    (this file) among everything else, so there is no menu to return to.

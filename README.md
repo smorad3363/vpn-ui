@@ -78,8 +78,10 @@ the core rather than by a daemon, and they work as **inbounds and outbounds**:
 ## Installing the Panel
 
 ```bash
-curl -Ls https://raw.githubusercontent.com/Sir-MmD/vpn-ui/refs/heads/main/deploy.sh | sudo bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/main/deploy.sh | sudo bash
 ```
+
+> The custom installer supports Ubuntu/Debian amd64. Run the same command to update. Build dependencies and the required Go version are managed automatically; progress is reported by completed stages. The first source build needs Docker, disk space and RAM; subsequent builds reuse the private build cache. The existing panel stays running until the new binary is ready. The dashboard's release updater only uses this fork's published releases (if available); use the installer or the management menu for source updates.
 
 ## Uninstalling the Panel
 
@@ -209,7 +211,7 @@ flowchart TB
 ## Building from Source
 
 ```bash
-git clone https://github.com/Sir-MmD/vpn-ui.git && cd vpn-ui
+git clone https://github.com/smorad3363/vpn-ui.git && cd vpn-ui
 ./build.sh
 ```
 

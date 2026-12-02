@@ -70,8 +70,10 @@
 ## نصب پنل
 
 ```bash
-curl -Ls https://raw.githubusercontent.com/Sir-MmD/vpn-ui/refs/heads/main/deploy.sh | sudo bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/main/deploy.sh | sudo bash
 ```
+
+همین دستور برای نصب و آپدیت نسخه اختصاصی در Ubuntu/Debian amd64 است. پیش‌نیازها و نسخه موردنیاز Go خودکار نصب می‌شوند؛ درصد پیشرفت مرحله‌ای نمایش داده می‌شود. برای آپدیت از همین دستور یا منوی مدیریت استفاده کنید.
 
 ## حذف پنل
 
@@ -199,7 +201,7 @@ flowchart TB
 ## کامپایل از سورس
 
 ```bash
-git clone https://github.com/Sir-MmD/vpn-ui.git && cd vpn-ui
+git clone https://github.com/smorad3363/vpn-ui.git && cd vpn-ui
 ./build.sh
 ```
 

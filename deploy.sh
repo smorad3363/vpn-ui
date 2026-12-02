@@ -2,7 +2,7 @@
 # MmD
 set -euo pipefail
 
-REPO="Sir-MmD/vpn-ui"
+REPO="smorad3363/vpn-ui"
 ASSET="vpn-ui-amd64"
 DEST_DIR="/opt/vpn-ui"
 DEST="$DEST_DIR/$ASSET"
@@ -17,7 +17,7 @@ UNIT_FALLBACK="vpn-ui"
 # ($DEST install-menu), never curled from the repo's default branch: that would pin
 # a menu from a different release than the binary it drives.
 MENU="/usr/bin/vpn-ui"
-DL_URL="https://github.com/$REPO/releases/latest/download/$ASSET"
+
 # The panel keeps its SQLite DB next to the binary (exe dir). Backups go beside it.
 DB="$DEST_DIR/vpn-ui.db"
 BACKUP_DIR="$DEST_DIR/backups"
@@ -100,221 +100,139 @@ command -v systemctl >/dev/null 2>&1 || die "systemctl not found — this host i
 
 arch="$(uname -m)"
 [[ "$arch" == "x86_64" || "$arch" == "amd64" ]] || \
-    warn "host architecture is '$arch' — this installs the amd64 build, which may not run here."
+    die "unsupported architecture: $arch (amd64 required)"
 
 # Fresh install vs in-place update: an already-installed binary means UPDATE. On
 # update we must NOT re-randomize credentials (that would lock the operator out of
 # their own panel) and we snapshot the DB before the new binary can migrate it.
 MODE="install"; OLD_VER=""
-if [[ -e "$DEST" ]]; then
+if [[ -e "$DEST" || -f "$DB" ]]; then
     MODE="update"
-    OLD_VER="$("$DEST" -v 2>/dev/null | tr -d '[:space:]')"
+fi
+if [[ -x "$DEST" ]]; then
+    OLD_VER="$("$DEST" -v 2>/dev/null | tr -d '[:space:]')" || OLD_VER="unknown"
 fi
 
-if   command -v curl >/dev/null 2>&1; then DL="curl"
-elif command -v wget >/dev/null 2>&1; then DL="wget"
-else die "need 'curl' or 'wget' to download the release."; fi
-
-# Resolve + download the latest release asset
-msg "Fetching latest release of $REPO"
-
-# Best-effort: read the release tag from the /releases/latest redirect (display only).
-ver=""
-if [[ "$DL" == "curl" ]]; then
-    ver="$(curl -sILo /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null \
-           | grep -oE 'tag/[^/[:space:]]+$' | sed 's#tag/##' || true)"
-fi
-[[ -n "$ver" ]] && act "latest release: ${GREEN}${ver}${R}" || act "asset: ${GREEN}${ASSET}${R}"
-if [[ "$MODE" == "update" ]]; then
-    act "mode:   ${YELLOW}update${R} (${OLD_VER:-unknown} -> ${ver:-latest})"
-else
-    act "mode:   ${GREEN}fresh install${R}"
-fi
-
-# Millisecond clock for the transfer rates below. GNU date has %3N; a date
-# without it (busybox) falls back to whole seconds, which only coarsens the rate.
-now_ms() {
-    local t
-    t="$(date +%s%3N 2>/dev/null || true)"
-    [[ "$t" =~ ^[0-9]{13,}$ ]] || t="$(date +%s)000"
-    printf '%s' "$t"
-}
-
-# Best-effort Content-Length, so the progress line can show a percentage and an
-# ETA. GitHub redirects a release asset to its CDN, so follow the redirects and
-# keep the LAST length seen. A miss here is not fatal: the line simply drops the
-# percentage and the ETA and reports bytes plus rate.
-# Discarding the length when the probe itself failed (pipefail carries the -f /
-# --spider status out of the pipeline) is what stops a 404 page's own
-# Content-Length from being presented as the asset's size.
-remote_size() {
-    local url="$1" len=""
-    if [[ "$DL" == "curl" ]]; then
-        len="$(curl -fsIL --max-time 20 "$url" 2>/dev/null \
-               | grep -iE '^[[:space:]]*content-length:' | tail -n1 | tr -cd '0-9')" || len=""
-    else
-        len="$(wget --spider -S --tries=1 --timeout=20 "$url" 2>&1 \
-               | grep -iE '^[[:space:]]*content-length:' | tail -n1 | tr -cd '0-9')" || len=""
+# Source builds are isolated from operator checkouts and the live panel.
+# All percentages are completed milestones, not fabricated time estimates.
+progress() { printf '[%3d%%] %s\n' "$1" "$2"; }
+BUILD_ROOT="/var/lib/vpn-ui-build"
+SRC="$BUILD_ROOT/source"
+GO_ROOT="$BUILD_ROOT/toolchains"
+tmp=""; go_tmp=""
+replaced=0; deploy_ok=0; stopped_units=()
+cleanup() {
+    local rc=$? u
+    if (( rc != 0 && ! replaced )); then
+        for u in "${stopped_units[@]}"; do
+            systemctl start "$u" || warn "Could not restart previous service: $u"
+        done
+    elif (( rc != 0 && ! deploy_ok && replaced )); then
+        warn "Deployment failed after replacement. Previous binary and database snapshot (if present): $BACKUP_DIR"
     fi
-    [[ "$len" =~ ^[0-9]+$ ]] && printf '%s' "$len"
+    [[ -z "$tmp" ]] || rm -f -- "$tmp"
+    [[ -z "$go_tmp" ]] || rm -rf -- "$go_tmp"
     return 0
 }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+umask 077
+install -d -m 0700 "$BUILD_ROOT" "$GO_ROOT"
+command -v flock >/dev/null || die "flock (util-linux) is required."
+exec 9>"$BUILD_ROOT/deploy.lock"
+flock -n 9 || die "another VPN-UI installation/update is running."
+progress 0 "Preparing $MODE"
+command -v apt-get >/dev/null || die "source installer currently supports Ubuntu and Debian only."
+export DEBIAN_FRONTEND=noninteractive
+export GOTOOLCHAIN=local
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config python3 file
+if ! command -v docker >/dev/null; then
+    apt-get install -y docker.io
+fi
+docker info >/dev/null 2>&1 || systemctl start docker
+docker info >/dev/null 2>&1 || die "Docker is not available."
+progress 10 "Build prerequisites ready"
 
-# One redraw of the live line. DL_LINE_LEN keeps the previous VISIBLE width so a
-# line that shrinks (the ETA counting down) is padded over instead of leaving a
-# tail behind; padding with blanks rather than an erase-to-end-of-line escape
-# keeps this honest for anyone who sets NO_COLOR.
-DL_BAR_FULL='####################'
-DL_BAR_EMPTY='--------------------'
-DL_LINE_LEN=0
-DL_COLS=80
-progress_line() {
-    local bytes="$1" total="$2" speed="$3"
-    local pct=0 pct_txt="" size_txt rate_txt eta_txt="" bar="" barlen=0 pad="" len
-    size_txt="$(fmt_bytes "$bytes")"
-    rate_txt="$(fmt_bytes "$speed")/s"
-    if (( total > 0 )); then
-        pct=$(( bytes * 100 / total ))
-        (( pct > 100 )) && pct=100
-        pct_txt="$(printf '%3d%%  ' "$pct")"
-        size_txt="$size_txt / $(fmt_bytes "$total")"
-        if (( speed > 0 && bytes < total )); then
-            eta_txt="   eta $(fmt_time "$(( (total - bytes) / speed ))")"
-        fi
-    fi
-    size_txt="$size_txt   "
+if [[ ! -d "$SRC/.git" ]]; then
+    [[ ! -e "$SRC" ]] || die "Build cache exists but is not a Git checkout: $SRC"
+    git clone --progress --no-checkout "https://github.com/$REPO.git" "$SRC"
+fi
+[[ "$(git -C "$SRC" remote get-url origin)" == "https://github.com/$REPO.git" ]] ||
+    die "Unexpected origin in private build cache."
+git -C "$SRC" fetch --progress origin main
+commit="$(git -C "$SRC" rev-parse FETCH_HEAD)"
+git -C "$SRC" checkout --detach "$commit"
+git -C "$SRC" submodule sync --recursive
+git -C "$SRC" submodule update --init --recursive --progress
+ver="${commit:0:12}"
+progress 20 "Source ready: $ver"
 
-    # The bar is the first thing to go on a narrow terminal: the numbers matter
-    # more than the picture, and a wrapped line would break the \r redraw.
-    len=$(( 5 + ${#pct_txt} + ${#size_txt} + ${#rate_txt} + ${#eta_txt} ))
-    if (( total > 0 && DL_COLS - len >= 23 )); then
-        bar="[${TEAL}${DL_BAR_FULL:0:$(( pct * 20 / 100 ))}${R}${D}${DL_BAR_EMPTY:0:$(( 20 - pct * 20 / 100 ))}${R}] "
-        barlen=23
-    fi
-    len=$(( len + barlen ))
-    (( DL_LINE_LEN > len )) && pad="$(printf '%*s' "$(( DL_LINE_LEN - len ))" '')"
-    DL_LINE_LEN=$len
-    printf '\r  %s->%s %s%s%s%s%s%s%s%s' \
-        "$BLUE" "$R" "$bar" "$pct_txt" "$size_txt" "$GREEN" "$rate_txt" "$R" "$eta_txt" "$pad"
-}
+# Install the Go version declared by the source, without changing system Go.
+# Include pinned submodules' requirements and any explicit toolchain directive.
+go_version="$(
+    for mod in "$SRC/go.mod" "$SRC/third_party/Xray-core/go.mod"; do
+        [[ ! -f "$mod" ]] || awk '$1 == "go" {print $2} $1 == "toolchain" {sub(/^go/,"",$2); print $2}' "$mod"
+    done | sort -V | tail -n 1
+)"
+[[ "$go_version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || die "Invalid Go requirement: $go_version"
+if [[ "$go_version" =~ ^[0-9]+\.[0-9]+$ ]]; then go_version="$go_version.0"; fi
+go_dir="$GO_ROOT/$go_version"
+if [[ ! -x "$go_dir/go/bin/go" ]] ||
+   [[ "$("$go_dir/go/bin/go" version 2>/dev/null)" != "go version go$go_version linux/amd64" ]]; then
+    go_tmp="$(mktemp -d "$BUILD_ROOT/go.XXXXXX")"
+    asset="go${go_version}.linux-amd64.tar.gz"
+    msg "Downloading Go $go_version (verified SHA-256)"
+    curl --fail --location --retry 3 --progress-bar "https://go.dev/dl/$asset" -o "$go_tmp/$asset"
+    curl -fsSL --retry 3 'https://go.dev/dl/?mode=json&include=all' -o "$go_tmp/releases.json"
+    checksum="$(python3 - "$go_tmp/releases.json" "$asset" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f:
+    versions = json.load(f)
+matches = [a["sha256"] for v in versions for a in v["files"] if a["filename"] == sys.argv[2]]
+if len(matches) != 1:
+    raise SystemExit("Go checksum missing or ambiguous")
+print(matches[0])
+PY
+)"
+    [[ "$checksum" =~ ^[0-9a-f]{64}$ ]] || die "Invalid Go checksum."
+    (cd "$go_tmp"; printf '%s  %s\n' "$checksum" "$asset" | sha256sum -c -)
+    mkdir "$go_tmp/extracted"
+    tar -xzf "$go_tmp/$asset" -C "$go_tmp/extracted"
+    [[ "$("$go_tmp/extracted/go/bin/go" version)" == "go version go$go_version linux/amd64" ]] ||
+        die "Go version check failed."
+    rm -rf -- "$go_dir"
+    mv "$go_tmp/extracted" "$go_dir"
+    rm -rf -- "$go_tmp"; go_tmp=""
+fi
+export PATH="$go_dir/go/bin:$PATH"
+export GOTOOLCHAIN=local
+export GOMAXPROCS="${VPNUI_BUILD_JOBS:-2}"
+[[ "$GOMAXPROCS" =~ ^[1-9][0-9]*$ ]] || die "Invalid VPNUI_BUILD_JOBS."
+export GOFLAGS="-p=$GOMAXPROCS"
+export DOCKER_NET="--cpus=$GOMAXPROCS --env CARGO_BUILD_JOBS=$GOMAXPROCS --env CMAKE_BUILD_PARALLEL_LEVEL=$GOMAXPROCS"
+export VPNUI_DEPLOY_PROGRESS=1
+progress 30 "Go $go_version ready"
 
-# Download $1 to $2 behind a progress line we render ourselves. curl and wget are
-# both run quietly and the line is drawn from the partial file's size, the one
-# signal the two tools share: that is what keeps the two paths looking identical,
-# and it is the only way to show a rate on the wget path, whose --show-progress
-# bar never printed one. Returns the transfer's REAL exit status (from wait, not
-# from the backgrounding), so a failed download still reaches die.
-fetch_asset() {
-    local url="$1" out="$2"
-    local total tick=0.2 rc=0 rated=0 live=0
-    local start now bytes=0 last_ms last_b=0 speed=0 elapsed
-    [[ -t 1 ]] && live=1     # a piped install (curl ... | sudo bash) gets no \r redraws
-
-    # Terminal width once per download: recomputing it per redraw would fork five
-    # times a second for a number that almost never changes.
-    if (( live )); then DL_COLS="$(tput cols 2>/dev/null || echo 80)"; fi
-    [[ "$DL_COLS" =~ ^[0-9]+$ ]] || DL_COLS=80
-    # Fractional sleeps are a coreutils extension. Where they are missing, redraw
-    # once a second instead of spinning on a failing sleep.
-    sleep 0.01 2>/dev/null || tick=1
-
-    total="$(remote_size "$url")"
-    [[ "$total" =~ ^[0-9]+$ ]] || total=0
-    # With no live line, the size is the only hint the log gives about how long
-    # the silence is going to last.
-    if (( ! live && total > 0 )); then act "size:   $(fmt_bytes "$total")"; fi
-
-    # Quiet, but NOT mute: -sS / -nv drop the built-in progress bars (we draw the
-    # line) while keeping each tool's own diagnosis, which is parked in DL_ERR and
-    # replayed only if the transfer fails.
-    DL_ERR="$(mktemp)"
-    if [[ "$DL" == "curl" ]]; then
-        curl -fL --retry 3 -sS -o "$out" "$url" 2>"$DL_ERR" &
-    else
-        wget --tries=3 -nv -O "$out" "$url" 2>"$DL_ERR" &
-    fi
-    DL_PID=$!
-
-    start="$(now_ms)"; last_ms="$start"
-    while kill -0 "$DL_PID" 2>/dev/null; do
-        sleep "$tick"
-        bytes="$(stat -c %s "$out" 2>/dev/null || echo 0)"
-        now="$(now_ms)"
-        if (( bytes < last_b )); then
-            # A --retry restart truncates the file. Re-seed the window rather
-            # than report a negative rate.
-            last_b="$bytes"; last_ms="$now"; speed=0
-        elif (( now - last_ms >= 800 )); then
-            # Rate over the last ~second, not over the whole transfer: that is
-            # what makes a stall visible instead of averaging it away.
-            speed=$(( (bytes - last_b) * 1000 / (now - last_ms) ))
-            last_b="$bytes"; last_ms="$now"; rated=1
-        elif (( ! rated && now > start )); then
-            speed=$(( bytes * 1000 / (now - start) ))
-        fi
-        if (( live )); then progress_line "$bytes" "$total" "$speed"; fi
-    done
-    wait "$DL_PID" || rc=$?
-    DL_PID=""
-
-    bytes="$(stat -c %s "$out" 2>/dev/null || echo 0)"
-    elapsed=$(( $(now_ms) - start ))
-    (( elapsed < 1 )) && elapsed=1
-    DL_BYTES="$bytes"
-    DL_SECS=$(( (elapsed + 500) / 1000 ))
-    DL_RATE=$(( bytes * 1000 / elapsed ))
-
-    if (( live )); then
-        if (( rc == 0 )); then
-            # Settle the line at 100% with the average rate, then free the row.
-            progress_line "$bytes" "$total" "$DL_RATE"
-            printf '\n'
-        elif (( DL_LINE_LEN > 0 )); then
-            printf '\r%*s\r' "$DL_LINE_LEN" ''   # wipe a half-drawn line before die
-        fi
-    fi
-    # Quiet mode swallowed curl's/wget's own diagnosis ("HTTP 404" and friends),
-    # which is exactly what an operator needs here, so replay it before we fail.
-    if (( rc != 0 )) && [[ -s "$DL_ERR" ]]; then warn "$(tail -n1 "$DL_ERR")"; fi
-    rm -f "$DL_ERR"; DL_ERR=""
-    return "$rc"
-}
-
+# Reuse compiled dependencies, but force a complete daemon rebuild if its
+# recipes or the telemt pin change. Write the marker only on successful build.
+bundle_key="$(git -C "$SRC" rev-parse HEAD:build/backend HEAD:third_party/telemt | sha256sum | cut -d' ' -f1)"
+build_args=(--arch amd64 --skip-submodules)
+if [[ "$(cat "$BUILD_ROOT/bundle-key" 2>/dev/null || true)" != "$bundle_key" ]]; then
+    build_args+=(--force-bundle)
+fi
+msg "Building custom VPN-UI (the running panel is not stopped during build)"
+(cd "$SRC"; bash build.sh "${build_args[@]}")
+printf '%s\n' "$bundle_key" > "$BUILD_ROOT/bundle-key"
 install -d -m 0755 "$DEST_DIR"
 tmp="$(mktemp "${DEST}.XXXXXX")"
-DL_PID=""; DL_ERR=""
-# One teardown for everything the download owns: the partial file, the captured
-# stderr, and the transfer itself. Wired to INT/TERM as well as EXIT because a
-# background job in a non-interactive shell ignores the Ctrl-C that reaches us,
-# so without this it would keep downloading after the script is gone.
-dl_cleanup() {
-    if [[ -n "$DL_PID" ]] && kill -0 "$DL_PID" 2>/dev/null; then
-        kill "$DL_PID" 2>/dev/null || true
-        wait "$DL_PID" 2>/dev/null || true
-    fi
-    [[ -n "$DL_ERR" ]] && rm -f "$DL_ERR"
-    rm -f "$tmp"
-    return 0
-}
-trap 'dl_cleanup' EXIT
-trap 'dl_cleanup; exit 130' INT
-trap 'dl_cleanup; exit 143' TERM
-
-msg "Downloading ${ASSET}"
-fetch_asset "$DL_URL" "$tmp" \
-    || die "download failed from $DL_URL — is there a published release with a '$ASSET' asset?"
-# Back to the plain tmp-file cleanup for the rest of the run: nothing below this
-# point owns a background job, so the download's signal handling ends here.
-trap - INT TERM
-
-# Sanity: non-empty and a real Linux ELF binary (not an HTML 404 page).
-[[ -s "$tmp" ]] || die "downloaded file is empty."
-if command -v file >/dev/null 2>&1; then
-    file -b "$tmp" | grep -qi 'ELF' || die "downloaded file is not an ELF binary (got: $(file -b "$tmp"))."
-else
-    [[ "$(head -c4 "$tmp")" == $'\x7fELF' ]] || die "downloaded file is not an ELF binary."
-fi
-ok "downloaded $(fmt_bytes "$DL_BYTES") in $(fmt_time "$DL_SECS")  (avg $(fmt_bytes "$DL_RATE")/s)"
+install -m 0755 "$SRC/build/out/$ASSET" "$tmp"
+[[ -s "$tmp" ]] || die "Built binary is empty."
+file -b "$tmp" | grep -qi 'ELF.*x86-64' || die "Built binary is not an amd64 ELF."
+"$tmp" -v >/dev/null || die "Built binary failed its version check."
+progress 80 "Custom binary built and validated; preparing installation"
+umask 022
 
 # The panel's systemd unit name, resolved LAZILY (once per call) rather than pinned
 # at the top of the script, because the answer changes underneath us: before the
@@ -347,21 +265,21 @@ unit_name() {
 stop_unit_if_active() {
     systemctl is-active --quiet "$1" 2>/dev/null || return 0
     act "stopping running ${1} for replacement"
-    systemctl stop "$1" || true
+    systemctl stop "$1" || die "Could not stop $1; binary not replaced."
+    stopped_units+=("$1")
 }
 old_unit="$(unit_name)"
 stop_unit_if_active "$old_unit"
 if [[ "$old_unit" != "$UNIT_FALLBACK" ]]; then
     stop_unit_if_active "$UNIT_FALLBACK"
 fi
-# Also reap a panel launched OUTSIDE systemd (a bare ./vpn-ui): the stop above only
-# touches the unit, so a hand-launched panel would keep the web + Xray ports bound and
-# collide with the unit we (re)start below. Its orphaned Xray/daemons are then cleared
-# by the fresh panel's own startup reap. Done before the new unit starts, so safe.
-if command -v pkill >/dev/null 2>&1; then
-    pkill -x vpn-ui 2>/dev/null || true
-    pkill -x "$(basename "$DEST")" 2>/dev/null || true
-fi
+# Do not terminate processes by a shared executable name. A manually launched
+# copy of the installed binary must be stopped by its operator.
+for proc in /proc/[0-9]*/exe; do
+    if [[ "$(readlink "$proc" 2>/dev/null || true)" == "$DEST" ]]; then
+        die "Installed panel is still running outside its systemd unit; stop it and retry."
+    fi
+done
 
 # Safety net: on update, snapshot the DB (timestamped + tagged with the outgoing
 # version) before the new binary can touch or migrate it. The service is already
@@ -373,14 +291,22 @@ if [[ "$MODE" == "update" && -f "$DB" ]]; then
     backup="$BACKUP_DIR/vpn-ui_${OLD_VER:-unknown}_${ts}.db"
     cp -p "$DB" "$backup" || die "DB backup failed ($DB -> $backup) — aborting before replacing the binary."
     for side in wal shm; do
-        [[ -f "$DB-$side" ]] && cp -p "$DB-$side" "$backup-$side" || true
+        if [[ -f "$DB-$side" ]]; then
+            cp -p "$DB-$side" "$backup-$side" || die "DB sidecar backup failed; binary not replaced."
+        fi
     done
     ok "backed up DB -> $backup"
 fi
 
+if [[ "$MODE" == "update" && -f "$DEST" ]]; then
+    install -d -m 0700 "$BACKUP_DIR"
+    cp -p "$DEST" "$BACKUP_DIR/$ASSET.previous" || die "Binary backup failed."
+fi
 chmod +x "$tmp"
 mv -f "$tmp" "$DEST"
-trap - EXIT
+replaced=1
+tmp=""
+progress 90 "Binary installed; configuring service"
 ok "installed -> $DEST"
 
 # Install/refresh the management menu on BOTH paths (fresh install and update), so
@@ -536,6 +462,8 @@ fi
 
 # Done
 hr
+deploy_ok=1
+progress 100 "Deployment complete; service is active"
 msg "Deploy complete"
 if [[ "$MODE" == "install" ]]; then
     if [[ "${cred_mode:-random}" == "keep" ]]; then
@@ -552,7 +480,7 @@ if [[ "$MODE" == "install" ]]; then
         act "panel serves ${GREEN}HTTPS${R} with a self-signed cert — the browser warns once; accept it to continue"
     fi
 else
-    act "updated to ${GREEN}${ver:-latest}${R} — your existing port / login / web path are unchanged"
+    act "updated to commit ${GREEN}${ver:-latest}${R} — your existing port / login / web path are unchanged"
     # `[[ … ]] && act …` would return 1 when there was no backup, and under set -e
     # that ends the script right here, swallowing the status/logs lines below on
     # any update that found no DB to snapshot.
