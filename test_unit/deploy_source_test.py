@@ -48,9 +48,9 @@ printf '#!/bin/sh\\nexit 0\\n' > binary
 chmod +x binary
 save_binary_marker marker abc binary
 matches_binary marker abc binary
-! matches_binary marker def binary
+if matches_binary marker def binary; then exit 1; fi
 printf '# changed\\n' >> binary
-! matches_binary marker abc binary
+if matches_binary marker abc binary; then exit 1; fi
 """
             subprocess.run(["bash", "-c", script, "_", d], check=True)
 
@@ -90,7 +90,7 @@ for version in 1.26.2 1.26.3 1.27.0 1.25.9; do
     printf '#!/bin/sh\\necho "go version go%s linux/amd64"\\n' "$version" > fake-go
     chmod +x fake-go
     if [[ "$version" == 1.25.9 ]]; then
-        ! compatible_go ./fake-go
+        if compatible_go ./fake-go; then exit 1; fi
     else
         compatible_go ./fake-go
     fi
