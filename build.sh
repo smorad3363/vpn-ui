@@ -275,6 +275,17 @@ if (( SKIP_BUNDLE )); then
 elif (( bundle_stale )); then
     step "VPN daemon bundle"
     if (( FORCE_BUNDLE )); then info "--force-bundle: rebuilding regardless of the cache"; fi
+    # The installer needs Docker only when the daemon bundle must actually build.
+    if [[ "${VPNUI_DEPLOY_PROGRESS:-0}" == "1" && "$DRY_RUN" == "0" ]]; then
+        if ! command -v docker >/dev/null; then
+            if [[ "${VPNUI_APT_UPDATED:-0}" != "1" ]]; then
+                apt-get update
+            fi
+            apt-get install -y --no-install-recommends docker.io
+        fi
+        docker info >/dev/null 2>&1 || systemctl start docker
+        docker info >/dev/null 2>&1 || die "Docker is not available."
+    fi
     do_run bash build/backend/build.sh "$ARCH"
 else
     ok "VPN daemon bundle already present, skipping"
