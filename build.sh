@@ -212,6 +212,8 @@ else
     ok "submodules: skipped, building whatever is checked out"
 fi
 
+if [[ "${VPNUI_DEPLOY_PROGRESS:-0}" == "1" ]]; then printf "[ 35%%] Building Xray core and geo files\n"; fi
+
 # 1. Xray core (built from the pinned third_party/Xray-core submodule) + latest geo.
 if [[ "$SKIP_CORE" != "1" ]]; then
     step "Xray core (third_party/Xray-core) + geo files"
@@ -219,6 +221,8 @@ if [[ "$SKIP_CORE" != "1" ]]; then
 else
     ok "Xray core + geo files: reusing the cached copies"
 fi
+
+if [[ "${VPNUI_DEPLOY_PROGRESS:-0}" == "1" ]]; then printf "[ 50%%] Core ready; preparing VPN daemon bundle\n"; fi
 
 # 2. Static VPN daemon bundle (built in Docker/Alpine — pinned + slow, so cached).
 #    The cache is keyed on the artifacts themselves: every bundle added since the
@@ -275,6 +279,8 @@ elif (( bundle_stale )); then
 else
     ok "VPN daemon bundle already present, skipping"
 fi
+
+if [[ "${VPNUI_DEPLOY_PROGRESS:-0}" == "1" ]]; then printf "[ 70%%] Daemon bundle ready; compiling panel\n"; fi
 
 # 3. Panel binary (cgo required for sqlite). Output goes to build/out/.
 OUT_DIR="$REPO_ROOT/build/out"
