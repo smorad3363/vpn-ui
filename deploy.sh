@@ -142,33 +142,97 @@ install -d -m 0700 "$BUILD_ROOT" "$GO_ROOT"
 command -v flock >/dev/null || die "flock (util-linux) is required."
 exec 9>"$BUILD_ROOT/deploy.lock"
 flock -n 9 || die "another VPN-UI installation/update is running."
+unit_name() {
+    local u=""
+    if [[ -x "$DEST" ]]; then
+        u="$("$DEST" info --get systemdUnit 2>/dev/null | tr -d '[:space:]')" || u=""
+    fi
+    if [[ -n "$u" ]]; then printf '%s' "$u"; else printf '%s' "$UNIT_FALLBACK"; fi
+}
+
+# Only apt-install missing capabilities. Never run a general OS upgrade.
+ensure_packages() {
+    (( $# )) || return 0
+    if [[ "${VPNUI_APT_UPDATED:-0}" != 1 ]]; then
+        apt-get update
+        export VPNUI_APT_UPDATED=1
+    fi
+    apt-get install -y --no-install-recommends "$@"
+}
+hash_file() { sha256sum "$1" | cut -d' ' -f1; }
+# A marker is valid only for the exact installed bytes, not just a version label.
+matches_binary() {
+    local manifest="$1" key="$2" binary="$3" saved_key saved_hash extra
+    [[ -s "$manifest" && -x "$binary" ]] || return 1
+    read -r saved_key saved_hash extra < "$manifest" || return 1
+    [[ "$saved_key" == "$key" && "$saved_hash" =~ ^[0-9a-f]{64}$ ]] || return 1
+    [[ "$(hash_file "$binary")" == "$saved_hash" ]]
+}
+save_binary_marker() {
+    local manifest="$1" key="$2" binary="$3" hash
+    hash="$(hash_file "$binary")" || return 1
+    printf '%s %s\n' "$key" "$hash" > "$manifest.new"
+    mv -f "$manifest.new" "$manifest"
+}
 progress 0 "Preparing $MODE"
 command -v apt-get >/dev/null || die "source installer currently supports Ubuntu and Debian only."
 export DEBIAN_FRONTEND=noninteractive
 export GOTOOLCHAIN=local
-apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config python3 file
-if ! command -v docker >/dev/null; then
-    apt-get install -y docker.io
-fi
-docker info >/dev/null 2>&1 || systemctl start docker
-docker info >/dev/null 2>&1 || die "Docker is not available."
-progress 10 "Build prerequisites ready"
+packages=()
+command -v git >/dev/null || packages+=(git)
+command -v curl >/dev/null || packages+=(curl)
+[[ -s /etc/ssl/certs/ca-certificates.crt ]] || packages+=(ca-certificates)
+ensure_packages "${packages[@]}"
+progress 10 "Source prerequisites ready"
 
 if [[ ! -d "$SRC/.git" ]]; then
     [[ ! -e "$SRC" ]] || die "Build cache exists but is not a Git checkout: $SRC"
-    git clone --progress --no-checkout "https://github.com/$REPO.git" "$SRC"
+    git clone --progress --no-checkout --single-branch --branch main "https://github.com/$REPO.git" "$SRC"
+    commit="$(git -C "$SRC" rev-parse refs/remotes/origin/main)"
+else
+    [[ "$(git -C "$SRC" remote get-url origin)" == "https://github.com/$REPO.git" ]] ||
+        die "Unexpected origin in private build cache."
+    git -C "$SRC" fetch --progress origin main
+    commit="$(git -C "$SRC" rev-parse FETCH_HEAD)"
 fi
-[[ "$(git -C "$SRC" remote get-url origin)" == "https://github.com/$REPO.git" ]] ||
-    die "Unexpected origin in private build cache."
-git -C "$SRC" fetch --progress origin main
-commit="$(git -C "$SRC" rev-parse FETCH_HEAD)"
-git -C "$SRC" checkout --detach "$commit"
-git -C "$SRC" submodule sync --recursive
-git -C "$SRC" submodule update --init --recursive --progress
 ver="${commit:0:12}"
+force="${VPNUI_FORCE_REBUILD:-0}"
+[[ "$force" == 0 || "$force" == 1 ]] || die "VPNUI_FORCE_REBUILD must be 0 or 1."
+if [[ "$force" == 0 && -s "$DB" && -x "$MENU" &&
+      -s "$BUILD_ROOT/installed-menu.sha256" &&
+      -z "${PANEL_TLS:-}" && -z "$DOMAIN" && -z "${DEPLOY_CF_TOKEN:-}" ]] &&
+   matches_binary "$BUILD_ROOT/installed" "$commit" "$DEST" &&
+   [[ "$(hash_file "$MENU")" == "$(cat "$BUILD_ROOT/installed-menu.sha256")" ]]; then
+    unit="$(unit_name)"
+    if ! systemctl is-active --quiet "$unit"; then
+        systemctl start "$unit" || die "Existing panel could not be started."
+        systemctl is-active --quiet "$unit" || die "Existing panel is not active."
+    fi
+    progress 100 "Already up to date ($ver); no build, install or restart needed"
+    deploy_ok=1
+    exit 0
+fi
+
+if [[ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true)" != "$commit" ]] ||
+   ! git -C "$SRC" diff --quiet HEAD --; then
+    git -C "$SRC" checkout --detach "$commit"
+fi
 progress 20 "Source ready: $ver"
 
+cached_binary="$SRC/build/out/$ASSET"
+if [[ "$force" == 0 ]] && matches_binary "$BUILD_ROOT/built" "$commit" "$cached_binary"; then
+    progress 70 "Verified compiled binary reused; no build prerequisites needed"
+else
+    packages=()
+    if ! command -v gcc >/dev/null || ! command -v g++ >/dev/null ||
+       ! command -v make >/dev/null || [[ ! -r /usr/include/stdio.h ]]; then
+        packages+=(build-essential)
+    fi
+    command -v pkg-config >/dev/null || packages+=(pkg-config)
+    command -v file >/dev/null || packages+=(file)
+    ensure_packages "${packages[@]}"
+    git -C "$SRC" submodule sync --recursive
+    git -C "$SRC" submodule update --init --recursive --progress
 # Install the Go version declared by the source, without changing system Go.
 # Include pinned submodules' requirements and any explicit toolchain directive.
 go_version="$(
@@ -179,8 +243,22 @@ go_version="$(
 [[ "$go_version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || die "Invalid Go requirement: $go_version"
 if [[ "$go_version" =~ ^[0-9]+\.[0-9]+$ ]]; then go_version="$go_version.0"; fi
 go_dir="$GO_ROOT/$go_version"
-if [[ ! -x "$go_dir/go/bin/go" ]] ||
-   [[ "$("$go_dir/go/bin/go" version 2>/dev/null)" != "go version go$go_version linux/amd64" ]]; then
+compatible_go() {
+    local executable="$1" version_line installed
+    [[ -x "$executable" ]] || return 1
+    version_line="$(GOTOOLCHAIN=local "$executable" version 2>/dev/null)" || return 1
+    [[ "$version_line" =~ ^go\ version\ go([0-9]+\.[0-9]+(\.[0-9]+)?)\ linux/amd64$ ]] || return 1
+    installed="${BASH_REMATCH[1]}"
+    [[ "$(printf '%s\n' "$go_version" "$installed" | sort -V | head -n1)" == "$go_version" ]]
+}
+go_bin=""
+if compatible_go "$(command -v go || true)"; then
+    go_bin="$(command -v go)"
+elif compatible_go "$go_dir/go/bin/go"; then
+    go_bin="$go_dir/go/bin/go"
+else
+    command -v python3 >/dev/null || ensure_packages python3
+
     go_tmp="$(mktemp -d "$BUILD_ROOT/go.XXXXXX")"
     asset="go${go_version}.linux-amd64.tar.gz"
     msg "Downloading Go $go_version (verified SHA-256)"
@@ -205,31 +283,39 @@ PY
     rm -rf -- "$go_dir"
     mv "$go_tmp/extracted" "$go_dir"
     rm -rf -- "$go_tmp"; go_tmp=""
+    go_bin="$go_dir/go/bin/go"
 fi
-export PATH="$go_dir/go/bin:$PATH"
+export PATH="$(dirname "$go_bin"):$PATH"
 export GOTOOLCHAIN=local
 export GOMAXPROCS="${VPNUI_BUILD_JOBS:-2}"
 [[ "$GOMAXPROCS" =~ ^[1-9][0-9]*$ ]] || die "Invalid VPNUI_BUILD_JOBS."
 export GOFLAGS="-p=$GOMAXPROCS"
 export DOCKER_NET="--cpus=$GOMAXPROCS --env CARGO_BUILD_JOBS=$GOMAXPROCS --env CMAKE_BUILD_PARALLEL_LEVEL=$GOMAXPROCS"
 export VPNUI_DEPLOY_PROGRESS=1
-progress 30 "Go $go_version ready"
+export VPNUI_GEO_CACHE_ONLY=1
+progress 30 "Go ready: $(go version)"
 
 # Reuse compiled dependencies, but force a complete daemon rebuild if its
 # recipes or the telemt pin change. Write the marker only on successful build.
 bundle_key="$(git -C "$SRC" rev-parse HEAD:build/backend HEAD:third_party/telemt | sha256sum | cut -d' ' -f1)"
 build_args=(--arch amd64 --skip-submodules)
-if [[ "$(cat "$BUILD_ROOT/bundle-key" 2>/dev/null || true)" != "$bundle_key" ]]; then
+if [[ "$force" == 1 ]]; then
+    build_args+=(--force)
+elif [[ "$(cat "$BUILD_ROOT/bundle-key" 2>/dev/null || true)" != "$bundle_key" ]]; then
     build_args+=(--force-bundle)
 fi
 msg "Building custom VPN-UI (the running panel is not stopped during build)"
 (cd "$SRC"; bash build.sh "${build_args[@]}")
 printf '%s\n' "$bundle_key" > "$BUILD_ROOT/bundle-key"
+    save_binary_marker "$BUILD_ROOT/built" "$commit" "$cached_binary"
+fi
 install -d -m 0755 "$DEST_DIR"
 tmp="$(mktemp "${DEST}.XXXXXX")"
 install -m 0755 "$SRC/build/out/$ASSET" "$tmp"
 [[ -s "$tmp" ]] || die "Built binary is empty."
-file -b "$tmp" | grep -qi 'ELF.*x86-64' || die "Built binary is not an amd64 ELF."
+if command -v file >/dev/null; then
+    file -b "$tmp" | grep -qi 'ELF.*x86-64' || die "Built binary is not an amd64 ELF."
+fi
 "$tmp" -v >/dev/null || die "Built binary failed its version check."
 progress 80 "Custom binary built and validated; preparing installation"
 umask 022
@@ -247,13 +333,6 @@ umask 022
 # obtain_letsencrypt_cert, defines a panel_unit() of its own that warns and returns
 # non-zero with no fallback. Sourcing would silently replace ours, and this set -e
 # script would then die at the restart on any host whose panel could not be read.
-unit_name() {
-    local u=""
-    if [[ -x "$DEST" ]]; then
-        u="$("$DEST" info --get systemdUnit 2>/dev/null | tr -d '[:space:]')" || u=""
-    fi
-    if [[ -n "$u" ]]; then printf '%s' "$u"; else printf '%s' "$UNIT_FALLBACK"; fi
-}
 
 # Install the binary (stop the unit first if we're upgrading in place).
 #
@@ -463,6 +542,11 @@ fi
 # Done
 hr
 deploy_ok=1
+if [[ -x "$MENU" ]]; then
+    hash_file "$MENU" > "$BUILD_ROOT/installed-menu.sha256.new"
+    mv -f "$BUILD_ROOT/installed-menu.sha256.new" "$BUILD_ROOT/installed-menu.sha256"
+    save_binary_marker "$BUILD_ROOT/installed" "$commit" "$DEST"
+fi
 progress 100 "Deployment complete; service is active"
 msg "Deploy complete"
 if [[ "$MODE" == "install" ]]; then
