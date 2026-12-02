@@ -299,7 +299,9 @@ progress 30 "Go ready: $(go version)"
 # recipes or the telemt pin change. Write the marker only on successful build.
 bundle_key="$(git -C "$SRC" rev-parse HEAD:build/backend HEAD:third_party/telemt | sha256sum | cut -d' ' -f1)"
 build_args=(--arch amd64 --skip-submodules)
-if [[ "$force" == 1 || "$(cat "$BUILD_ROOT/bundle-key" 2>/dev/null || true)" != "$bundle_key" ]]; then
+if [[ "$force" == 1 ]]; then
+    build_args+=(--force)
+elif [[ "$(cat "$BUILD_ROOT/bundle-key" 2>/dev/null || true)" != "$bundle_key" ]]; then
     build_args+=(--force-bundle)
 fi
 msg "Building custom VPN-UI (the running panel is not stopped during build)"
