@@ -26,7 +26,7 @@ class DeployTests(unittest.TestCase):
             "progress 80 ", "stop_unit_if_active \"$old_unit\"",
             'cp -p "$DB" "$backup"', 'cp -p "$DEST" "$BACKUP_DIR/$ASSET.previous"',
             'mv -f "$tmp" "$DEST"', "progress 90 ",
-            'systemctl is-active --quiet "$unit"; then', 'progress 100 "Deployment complete;',
+            '\nif systemctl is-active --quiet "$unit"; then', 'progress 100 "Deployment complete;',
         ]
         offsets = [DEPLOY.index(m) for m in markers]
         self.assertEqual(offsets, sorted(offsets))
