@@ -101,6 +101,10 @@ _geo_batch() {
     for entry in "$@"; do
         url="${entry%%|*}"
         name="${entry#*|}"
+        if [[ "${VPNUI_GEO_CACHE_ONLY:-0}" == "1" && "${GEO_FORCE:-0}" != "1" && -s "$OUT_ROOT/$name" ]]; then
+            ok "$name: using existing geo file"
+            continue
+        fi
         _geo_one "$url" "$OUT_ROOT/$name"
         _geo_stamp "$url" "$OUT_ROOT/$name"
     done
