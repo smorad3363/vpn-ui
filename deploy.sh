@@ -106,8 +106,10 @@ arch="$(uname -m)"
 # update we must NOT re-randomize credentials (that would lock the operator out of
 # their own panel) and we snapshot the DB before the new binary can migrate it.
 MODE="install"; OLD_VER=""
-if [[ -e "$DEST" ]]; then
+if [[ -e "$DEST" || -f "$DB" ]]; then
     MODE="update"
+fi
+if [[ -x "$DEST" ]]; then
     OLD_VER="$("$DEST" -v 2>/dev/null | tr -d '[:space:]')" || OLD_VER="unknown"
 fi
 
@@ -118,7 +120,16 @@ BUILD_ROOT="/var/lib/vpn-ui-build"
 SRC="$BUILD_ROOT/source"
 GO_ROOT="$BUILD_ROOT/toolchains"
 tmp=""; go_tmp=""
+replaced=0; deploy_ok=0; stopped_units=()
 cleanup() {
+    local rc=$? u
+    if (( rc != 0 && ! replaced )); then
+        for u in "${stopped_units[@]}"; do
+            systemctl start "$u" || warn "Could not restart previous service: $u"
+        done
+    elif (( rc != 0 && ! deploy_ok && replaced )); then
+        warn "Deployment failed after replacement. Previous binary and database snapshot (if present): $BACKUP_DIR"
+    fi
     [[ -z "$tmp" ]] || rm -f -- "$tmp"
     [[ -z "$go_tmp" ]] || rm -rf -- "$go_tmp"
     return 0
@@ -134,6 +145,7 @@ flock -n 9 || die "another VPN-UI installation/update is running."
 progress 0 "Preparing $MODE"
 command -v apt-get >/dev/null || die "source installer currently supports Ubuntu and Debian only."
 export DEBIAN_FRONTEND=noninteractive
+export GOTOOLCHAIN=local
 apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config python3 file
 if ! command -v docker >/dev/null; then
@@ -254,20 +266,20 @@ stop_unit_if_active() {
     systemctl is-active --quiet "$1" 2>/dev/null || return 0
     act "stopping running ${1} for replacement"
     systemctl stop "$1" || die "Could not stop $1; binary not replaced."
+    stopped_units+=("$1")
 }
 old_unit="$(unit_name)"
 stop_unit_if_active "$old_unit"
 if [[ "$old_unit" != "$UNIT_FALLBACK" ]]; then
     stop_unit_if_active "$UNIT_FALLBACK"
 fi
-# Also reap a panel launched OUTSIDE systemd (a bare ./vpn-ui): the stop above only
-# touches the unit, so a hand-launched panel would keep the web + Xray ports bound and
-# collide with the unit we (re)start below. Its orphaned Xray/daemons are then cleared
-# by the fresh panel's own startup reap. Done before the new unit starts, so safe.
-if command -v pkill >/dev/null 2>&1; then
-    pkill -x vpn-ui 2>/dev/null || true
-    pkill -x "$(basename "$DEST")" 2>/dev/null || true
-fi
+# Do not terminate processes by a shared executable name. A manually launched
+# copy of the installed binary must be stopped by its operator.
+for proc in /proc/[0-9]*/exe; do
+    if [[ "$(readlink "$proc" 2>/dev/null || true)" == "$DEST" ]]; then
+        die "Installed panel is still running outside its systemd unit; stop it and retry."
+    fi
+done
 
 # Safety net: on update, snapshot the DB (timestamped + tagged with the outgoing
 # version) before the new binary can touch or migrate it. The service is already
@@ -286,12 +298,13 @@ if [[ "$MODE" == "update" && -f "$DB" ]]; then
     ok "backed up DB -> $backup"
 fi
 
-if [[ "$MODE" == "update" ]]; then
+if [[ "$MODE" == "update" && -f "$DEST" ]]; then
     install -d -m 0700 "$BACKUP_DIR"
     cp -p "$DEST" "$BACKUP_DIR/$ASSET.previous" || die "Binary backup failed."
 fi
 chmod +x "$tmp"
 mv -f "$tmp" "$DEST"
+replaced=1
 tmp=""
 progress 90 "Binary installed; configuring service"
 ok "installed -> $DEST"
@@ -449,6 +462,7 @@ fi
 
 # Done
 hr
+deploy_ok=1
 progress 100 "Deployment complete; service is active"
 msg "Deploy complete"
 if [[ "$MODE" == "install" ]]; then
