@@ -2,6 +2,7 @@
 """Source installer regression checks. No packages, network or root required."""
 import pathlib
 import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -25,7 +26,7 @@ class DeployTests(unittest.TestCase):
             "progress 80 ", "stop_unit_if_active \"$old_unit\"",
             'cp -p "$DB" "$backup"', 'cp -p "$DEST" "$BACKUP_DIR/$ASSET.previous"',
             'mv -f "$tmp" "$DEST"', "progress 90 ",
-            'systemctl is-active --quiet "$unit"; then', "progress 100 ",
+            'systemctl is-active --quiet "$unit"; then', 'progress 100 "Deployment complete;',
         ]
         offsets = [DEPLOY.index(m) for m in markers]
         self.assertEqual(offsets, sorted(offsets))
@@ -36,6 +37,66 @@ class DeployTests(unittest.TestCase):
                        'flock -n 9', 'GOTOOLCHAIN=local', 'VPNUI_BUILD_JOBS:-2'):
             self.assertIn(marker, DEPLOY)
         self.assertNotIn("pkill -x", DEPLOY)
+
+    def test_verified_binary_cache(self):
+        code = DEPLOY[DEPLOY.index("hash_file() {"):DEPLOY.index('progress 0 "Preparing')]
+        with tempfile.TemporaryDirectory() as d:
+            script = code + """
+set -eu
+cd "$1"
+printf '#!/bin/sh\\nexit 0\\n' > binary
+chmod +x binary
+save_binary_marker marker abc binary
+matches_binary marker abc binary
+! matches_binary marker def binary
+printf '# changed\\n' >> binary
+! matches_binary marker abc binary
+"""
+            subprocess.run(["bash", "-c", script, "_", d], check=True)
+
+    def test_packages_only_when_missing(self):
+        code = DEPLOY[DEPLOY.index("ensure_packages() {"):DEPLOY.index("hash_file() {")]
+        script = code + """
+set -eu
+VPNUI_APT_UPDATED=0
+apt-get() { printf '%s\\n' "$*"; }
+ensure_packages
+ensure_packages git
+ensure_packages curl
+"""
+        result = subprocess.run(["bash", "-c", script], text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), [
+            "update", "install -y --no-install-recommends git",
+            "install -y --no-install-recommends curl",
+        ])
+
+    def test_noop_precedes_expensive_work(self):
+        no_op = DEPLOY.index('progress 100 "Already up to date')
+        for action in ('git -C "$SRC" submodule sync', 'bash build.sh', 'stop_unit_if_active "$old_unit"'):
+            self.assertLess(no_op, DEPLOY.index(action))
+        self.assertNotIn("apt-get upgrade", DEPLOY)
+        self.assertNotIn("docker.io", DEPLOY)
+        build = (ROOT / "build.sh").read_text()
+        self.assertLess(build.index("elif (( bundle_stale )); then"), build.index("apt-get install -y --no-install-recommends docker.io"))
+
+    def test_compatible_go(self):
+        code = DEPLOY[DEPLOY.index("compatible_go() {"):DEPLOY.index('go_bin=""')]
+        with tempfile.TemporaryDirectory() as d:
+            script = code + """
+set -eu
+cd "$1"
+go_version=1.26.2
+for version in 1.26.2 1.26.3 1.27.0 1.25.9; do
+    printf '#!/bin/sh\\necho "go version go%s linux/amd64"\\n' "$version" > fake-go
+    chmod +x fake-go
+    if [[ "$version" == 1.25.9 ]]; then
+        ! compatible_go ./fake-go
+    else
+        compatible_go ./fake-go
+    fi
+done
+"""
+            subprocess.run(["bash", "-c", script, "_", d], check=True)
 
     def test_failure_cleanup(self):
         # Exercise the actual exit trap with fake systemctl. The previous
