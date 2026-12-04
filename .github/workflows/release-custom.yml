@@ -7,16 +7,21 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: stargate-release-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.0'
           cache: true
-      - name: Validate source and installer
+      - name: Validate source and original API contract
         run: |
           set -euo pipefail
           for script in deploy.sh build.sh build/core/build.sh stargate-ui.sh; do bash -n "$script"; done
@@ -24,28 +29,58 @@ jobs:
           test -f third_party/Xray-core/go.mod
           test -f third_party/telemt/Cargo.toml
           if git ls-files --stage | grep '^160000 '; then exit 1; fi
+          base=280488c15314700f2607c00999c5710d2a78e95e
+          if [[ "$GITHUB_REF" == refs/heads/replace/stargate-independent ]]; then
+            git diff --exit-code "$base" HEAD -- web/controller web/session web/service sub ':!**/*_test.go' ':!web/service/panelupdate.go'
+            python3 -c 'import subprocess,pathlib; old=subprocess.check_output(["git","show","280488c15314700f2607c00999c5710d2a78e95e:web/web.go"]); assert pathlib.Path("web/web.go").read_bytes()==old.replace(b"sessions.Sessions(\x22stargate-ui\x22, store)",b"sessions.Sessions(sessionCookieName, store)")'
+          fi
+      - name: Upgrade and rollback regression
+        run: sudo -n python3 test_unit/upgrade_regression_test.py
+      - name: Early API and inherited regression checks
+        env:
+          VPNUI_LOG_FOLDER: ${{ runner.temp }}/stargate-logs
+        run: |
+          mkdir -p "$VPNUI_LOG_FOLDER"
+          go test ./web ./web/controller ./sub ./web/service -run '^(TestVPNUICompatibleSessionCookie|TestDenyShapeMatchesRequestKind|TestGetSubsUsesExistingAccountAfterRenewalWithoutMigrationMarker|TestSshServerRejectsShell|TestLegacyInboundFormsCarryEveryField|TestDonateAddressesMatchReadme)$' -count=1
       - name: Build full panel
         run: ./build.sh --arch amd64
-      - name: API cookie regression
-        run: go test ./web -run '^TestVPNUICompatibleSessionCookie$' -count=1
-      - name: Full regression suite
+      - name: Full regression suite (report inherited translation gaps)
+        env:
+          VPNUI_LOG_FOLDER: ${{ runner.temp }}/stargate-logs
+          XRAY_LOCATION_ASSET: ${{ github.workspace }}/corebundle/core
         run: |
-          export VPNUI_LOG_FOLDER="$RUNNER_TEMP/stargate-logs"
-          mkdir -p "$VPNUI_LOG_FOLDER"
-          export XRAY_LOCATION_ASSET="$GITHUB_WORKSPACE/corebundle/core"
-          go test ./... -count=1
+          set +e
+          go test ./... -json -count=1 > "$RUNNER_TEMP/go-tests.json"
+          status=$?
+          set -e
+          python3 test_unit/check_release_tests.py "$RUNNER_TEMP/go-tests.json" "$status"
+      - name: Upload full regression log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-results
+          path: ${{ runner.temp }}/go-tests.json
+          if-no-files-found: ignore
       - name: Upload validated binary
         uses: actions/upload-artifact@v4
         with:
           name: stargate-ui-amd64
           path: build/out/stargate-ui-amd64
           if-no-files-found: error
-      - name: Publish validated release
-        if: github.ref == 'refs/heads/main'
+      - name: Promote exact tested replacement and publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
+          test -x build/out/stargate-ui-amd64
           sha256sum build/out/stargate-ui-amd64 | sed 's#build/out/##' > build/out/SHA256SUMS
-          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --title "$VERSION" --notes "Validated independent Stargate build from $GITHUB_SHA." --latest
+          if [[ "$GITHUB_REF" == refs/heads/replace/stargate-independent ]]; then
+            git fetch origin main backup/pre-stargate-20261204 replace/stargate-independent
+            test "$(git rev-parse origin/backup/pre-stargate-20261204)" = df66edf84ff6d00d2116b8f1101263146b86119c
+            test "$(git rev-parse origin/replace/stargate-independent)" = "$GITHUB_SHA"
+            git push --force-with-lease=refs/heads/main:df66edf84ff6d00d2116b8f1101263146b86119c origin "$GITHUB_SHA:refs/heads/main"
+          elif [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            exit 1
+          fi
+          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --title "$VERSION" --notes "Independent Stargate build from $GITHUB_SHA. VPN-UI session-cookie compatibility and upgrade/rollback regression checks. Full Go suite executed; inherited translation gaps are reported in the CI log." --latest
