@@ -36,24 +36,24 @@ jobs:
           fi
       - name: Upgrade and rollback regression
         run: sudo -n python3 test_unit/upgrade_regression_test.py
-      - name: Early API and inherited regression checks
+      - name: Early compatibility and translation checks
         env:
           VPNUI_LOG_FOLDER: ${{ runner.temp }}/stargate-logs
         run: |
           mkdir -p "$VPNUI_LOG_FOLDER"
-          go test ./web ./web/controller ./sub ./web/service -run '^(TestVPNUICompatibleSessionCookie|TestDenyShapeMatchesRequestKind|TestGetSubsUsesExistingAccountAfterRenewalWithoutMigrationMarker|TestSshServerRejectsShell|TestLegacyInboundFormsCarryEveryField|TestDonateAddressesMatchReadme)$' -count=1
+          go test ./web ./web/controller ./sub ./web/service -run '^(TestTranslationsAreValidToml|TestTranslationKeyParity|TestVPNUICompatibleSessionCookie|TestDenyShapeMatchesRequestKind|TestGetSubsUsesExistingAccountAfterRenewalWithoutMigrationMarker|TestSshServerRejectsShell|TestLegacyInboundFormsCarryEveryField|TestDonateAddressesMatchReadme)$' -count=1
       - name: Build full panel
         run: ./build.sh --arch amd64
-      - name: Full regression suite (report inherited translation gaps)
+      - name: Full regression suite
         env:
           VPNUI_LOG_FOLDER: ${{ runner.temp }}/stargate-logs
           XRAY_LOCATION_ASSET: ${{ github.workspace }}/corebundle/core
         run: |
-          set +e
-          go test ./... -json -count=1 > "$RUNNER_TEMP/go-tests.json"
-          status=$?
-          set -e
-          python3 test_unit/check_release_tests.py "$RUNNER_TEMP/go-tests.json" "$status"
+          log="$RUNNER_TEMP/go-tests.json"
+          if ! go test ./... -json -count=1 > "$log"; then
+            jq -r 'select(.Action == "fail") | [.Package, .Test] | @tsv' "$log"
+            exit 1
+          fi
       - name: Upload full regression log
         if: always()
         uses: actions/upload-artifact@v4
@@ -83,4 +83,4 @@ jobs:
           elif [[ "$GITHUB_REF" != refs/heads/main ]]; then
             exit 1
           fi
-          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --title "$VERSION" --notes "Independent Stargate build from $GITHUB_SHA. VPN-UI session-cookie compatibility and upgrade/rollback regression checks. Full Go suite executed; inherited translation gaps are reported in the CI log." --latest
+          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --title "$VERSION" --notes "Independent Stargate build from $GITHUB_SHA. All Go tests passed, including translations and VPN-UI session-cookie compatibility. Upgrade and rollback regression tests passed." --latest
