@@ -728,7 +728,7 @@ obtain_letsencrypt_cert() {
 #    restart), including refreshing THIS script from the release it installs.
 item_update() {
     msg "Updating Stargate UI from the official fork release..."
-    if curl -fLs "https://raw.githubusercontent.com/Arshak888/Stargate-ui/refs/heads/main/deploy.sh" | bash; then
+    if curl -fLs "https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh" | bash; then
         ok "update finished. The menu script was refreshed with the installed release."
         exit 0
     fi

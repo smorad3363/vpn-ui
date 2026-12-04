@@ -1,12 +1,12 @@
 [English](/README.md) | [فارسی](/README_FA.md) | [العربية](/README_AR.md) | [中文](/README_ZH.md) | [Español](/README_ES.md) | [Русский](/README_RU.md) | [Türkçe](/README_TR.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Sir-MmD/stargate-ui/refs/heads/main/media/logo.png" alt="Stargate UI Logo" width="260">
+  <img src="./media/logo.png" alt="Stargate UI Logo" width="260">
 </p>
 
 This project is an enhanced version of the **[3X-UI](https://github.com/MHSanaei/3x-ui)** panel (version 2.9.3). The goal of this project is to add various protocols and set it up as an all-in-one panel with support for **Xray-core** features.
 
-![Overview](https://raw.githubusercontent.com/Sir-MmD/stargate-ui/refs/heads/main/media/overview.png)
+![Overview](./media/overview.png)
 
 ## New Protocols
 
@@ -100,7 +100,7 @@ This fork extends the upstream STARGATE-UI with additional account automation, s
 ## Installing the Panel
 
 ```bash
-curl -Ls https://raw.githubusercontent.com/Arshak888/Stargate-ui/refs/heads/main/deploy.sh | sudo bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
 ```
 
 ## Uninstalling the Panel
@@ -231,13 +231,13 @@ flowchart TB
 ## Building from Source
 
 ```bash
-git clone https://github.com/Arshak888/Stargate-ui.git && cd Stargate-ui
+git clone https://github.com/smorad3363/vpn-ui.git && cd vpn-ui
 ./build.sh
 ```
 
 ## E2E Testing
 
-![E2E Test](https://raw.githubusercontent.com/Sir-MmD/stargate-ui/refs/heads/main/media/test_unit.png)
+![E2E Test](./media/test_unit.png)
 
 A complete **E2E** test written in Python has been designed for this project inside the `test_unit` folder, which you are welcome to use. The steps are as follows:
 

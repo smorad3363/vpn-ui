@@ -2,7 +2,7 @@
 # Stargate UI
 set -euo pipefail
 
-REPO="Arshak888/Stargate-ui"
+REPO="smorad3363/vpn-ui"
 ASSET="stargate-ui-amd64"
 DEST_DIR="/opt/stargate-ui"
 DEST="$DEST_DIR/$ASSET"
