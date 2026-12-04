@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   import-cores:
-    if: startsWith(github.event.head_commit.message, 'stage: import pinned cores')
+    if: "startsWith(github.event.head_commit.message, 'stage: import pinned cores')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +45,7 @@ jobs:
             echo "Unresolved gitlink" >&2
             exit 1
           fi
-          bash -n build/core/build.sh build.sh deploy.sh
+          for script in build/core/build.sh build.sh deploy.sh stargate-ui.sh; do bash -n "$script"; done
           git diff --cached --check -- .gitmodules
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
