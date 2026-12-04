@@ -98,8 +98,20 @@ Bu fork, orijinal STARGATE-UI özelliklerine ek olarak hesap yönetimi, ortak ki
 
 ## Panel Kurulumu
 
+### Yeni kurulum
+
+Kurulum betiğini systemd kullanan bir amd64 Linux sunucusunda çalıştırın. Betik yayımlanan en son çalıştırılabilir dosyayı indirir.
+
 ```bash
-curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo bash
+```
+
+### Mevcut Stargate kurulumunu yükseltme
+
+Kurulum betiği mevcut Stargate çalıştırılabilir dosyasını ve veritabanını kontrol eder. Yükseltmeden önce her iki dosyayı da yedekler.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
 ```
 
 ## Panel Kaldırma

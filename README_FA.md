@@ -99,8 +99,20 @@
 
 ## نصب پنل
 
+### نصب روی سرور تازه
+
+دستور را روی سرور لینوکسی amd64 دارای systemd اجرا کنید. نصب‌کننده آخرین باینری منتشرشده را دانلود می‌کند.
+
 ```bash
-curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo bash
+```
+
+### ارتقای نصب فعلی Stargate
+
+نصب‌کننده وجود باینری و دیتابیس فعلی را بررسی می‌کند و پیش از ارتقا از هر دو فایل نسخهٔ پشتیبان می‌گیرد.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
 ```
 
 ## حذف پنل

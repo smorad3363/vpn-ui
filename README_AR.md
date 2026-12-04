@@ -98,8 +98,20 @@
 
 ## تثبيت اللوحة
 
+### تثبيت جديد
+
+شغّل المثبّت على نظام Linux بمعمارية amd64 مع systemd. سينزّل أحدث ملف تنفيذي منشور.
+
 ```bash
-curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo bash
+```
+
+### ترقية تثبيت Stargate قائم
+
+يتحقق المثبّت من الملف التنفيذي وقاعدة بيانات Stargate الحاليين، ويحفظ نسخة احتياطية منهما قبل الترقية.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
 ```
 
 ## إزالة اللوحة

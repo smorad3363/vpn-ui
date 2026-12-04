@@ -99,8 +99,20 @@ This fork extends the upstream STARGATE-UI with additional account automation, s
 
 ## Installing the Panel
 
+### Fresh installation
+
+Run the installer on amd64 Linux with systemd. It downloads the latest published binary.
+
 ```bash
-curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo bash
+```
+
+### Upgrade an existing Stargate installation
+
+The installer requires an existing Stargate binary and database. It backs up both files before upgrading.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
 ```
 
 ## Uninstalling the Panel

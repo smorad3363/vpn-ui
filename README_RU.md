@@ -98,8 +98,20 @@
 
 ## Установка панели
 
+### Установка на новый сервер
+
+Запустите установщик в Linux amd64 с systemd. Он загрузит последний опубликованный исполняемый файл.
+
 ```bash
-curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo bash
+```
+
+### Обновление установленного Stargate
+
+Установщик проверяет наличие исполняемого файла и базы данных Stargate. Перед обновлением он создаёт резервную копию обоих файлов.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
 ```
 
 ## Удаление панели
