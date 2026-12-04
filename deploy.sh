@@ -100,7 +100,7 @@ command -v systemctl >/dev/null 2>&1 || die "systemctl not found — this host i
 
 arch="$(uname -m)"
 [[ "$arch" == "x86_64" || "$arch" == "amd64" ]] || \
-    warn "host architecture is '$arch' — this installs the amd64 build, which may not run here."
+    die "Unsupported architecture: $arch (amd64 required)."
 
 # Fresh install vs in-place update: an already-installed binary means UPDATE. On
 # update we must NOT re-randomize credentials (that would lock the operator out of
@@ -109,6 +109,15 @@ MODE="install"; OLD_VER=""
 if [[ -e "$DEST" ]]; then
     MODE="update"
     OLD_VER="$("$DEST" -v 2>/dev/null | tr -d '[:space:]')"
+fi
+
+# Explicit upgrade mode refuses to create a fresh database.
+if [[ "${REQUIRE_EXISTING:-0}" == "1" ]]; then
+    [[ "$MODE" == "update" && -x "$DEST" && -s "$DB" ]] || die "Existing Stargate binary/database not found; refusing fresh installation."
+fi
+if [[ "$MODE" == "update" ]]; then
+    [[ -s "$DB" ]] || die "Existing default database not found. Custom database layouts require a separate migration."
+    [[ -z "${VPNUI_DB_FOLDER:-}" || "$VPNUI_DB_FOLDER" == "$DEST_DIR" ]] || die "Custom database folder; refusing automatic migration."
 fi
 
 if   command -v curl >/dev/null 2>&1; then DL="curl"
@@ -349,6 +358,89 @@ stop_unit_if_active() {
     act "stopping running ${1} for replacement"
     systemctl stop "$1" || true
 }
+# Upgrade an existing standard installation without rewriting its systemd unit,
+# settings, certificate paths or credentials. All destructive work is reversible.
+if [[ "$MODE" == "update" ]]; then
+    upgrade_unit="$(unit_name)"
+    [[ "$upgrade_unit" =~ ^[a-zA-Z0-9_.@-]+$ ]] || die "Cannot resolve existing systemd unit."
+    [[ "$(systemctl show "$upgrade_unit" -p LoadState --value)" == "loaded" ]] || die "Existing service not loaded; refusing unsafe upgrade."
+    [[ "$(systemctl show "$upgrade_unit" -p ExecStart --value)" == *"$DEST"* ]] || die "Existing service uses a different binary path."
+    for envfile in "$DEST_DIR/.env" /etc/stargate-ui/.env; do
+        if [[ -f "$envfile" ]] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?VPNUI_DB_FOLDER[[:space:]]*=' "$envfile"; then
+            die "Custom DB location in $envfile; refusing automatic migration."
+        fi
+    done
+    if systemctl show "$upgrade_unit" -p Environment --value | grep -q 'VPNUI_DB_FOLDER='; then
+        die "Custom DB location in service environment; refusing automatic migration."
+    fi
+    if [[ -n "$(systemctl show "$upgrade_unit" -p EnvironmentFiles --value)" ]]; then
+        die "Custom service EnvironmentFiles; inspect DB path before migration."
+    fi
+    install -d -m 0700 "$BACKUP_DIR"
+    snapshot="$(mktemp -d "$BACKUP_DIR/migration-XXXXXXXX")"
+    chmod 0700 "$snapshot"
+    was_active=0
+    if systemctl is-active --quiet "$upgrade_unit"; then was_active=1; fi
+    swapped=0
+    restore_upgrade() {
+        rc=$?
+        trap - EXIT INT TERM
+        if (( rc != 0 )); then
+            warn "Upgrade failed; restoring previous installation."
+            if (( swapped )); then
+                if ! systemctl stop "$upgrade_unit"; then
+                    warn "Cannot stop failed service safely. Manual recovery from $snapshot required."
+                    exit "$rc"
+                fi
+                if ! cp -p "$snapshot/binary" "$DEST.rollback" || ! mv -f "$DEST.rollback" "$DEST"; then
+                    warn "Binary recovery failed. Backup: $snapshot"
+                    exit "$rc"
+                fi
+                for suffix in "" -wal -shm -journal; do
+                    if [[ -e "$snapshot/database$suffix" ]]; then
+                        cp -p "$snapshot/database$suffix" "$DB$suffix" || { warn "Database recovery failed: $snapshot"; exit "$rc"; }
+                    else
+                        rm -f "$DB$suffix" || exit "$rc"
+                    fi
+                done
+                if [[ -e "$snapshot/menu" ]]; then
+                    cp -p "$snapshot/menu" "$MENU" || warn "Menu restore failed."
+                else
+                    rm -f "$MENU"
+                fi
+            fi
+            if (( was_active )); then systemctl start "$upgrade_unit" || warn "Old service restart failed."; fi
+        fi
+        rm -f "$tmp"
+        exit "$rc"
+    }
+    trap restore_upgrade EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    systemctl stop "$upgrade_unit"
+    if systemctl is-active --quiet "$upgrade_unit"; then die "Service did not stop."; fi
+    cp -p "$DEST" "$snapshot/binary"
+    for suffix in "" -wal -shm -journal; do
+        if [[ -e "$DB$suffix" ]]; then cp -p "$DB$suffix" "$snapshot/database$suffix"; fi
+    done
+    [[ -s "$snapshot/database" ]] || die "DB backup failed."
+    if [[ -e "$MENU" ]]; then cp -p "$MENU" "$snapshot/menu"; fi
+    chmod +x "$tmp"
+    "$tmp" -v >/dev/null
+    swapped=1
+    mv -f "$tmp" "$DEST"
+    systemctl start "$upgrade_unit"
+    for check in 1 2 3 4 5; do
+        sleep 2
+        systemctl is-active --quiet "$upgrade_unit" || die "Updated service is not active."
+    done
+    "$DEST" install-menu
+    trap - EXIT INT TERM
+    ok "Upgrade complete; existing credentials, DB and unit preserved."
+    ok "Rollback snapshot: $snapshot"
+    exit 0
+fi
+
 old_unit="$(unit_name)"
 stop_unit_if_active "$old_unit"
 if [[ "$old_unit" != "$UNIT_FALLBACK" ]]; then

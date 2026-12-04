@@ -1,43 +1,51 @@
-name: Build custom release
-
+name: Validate replacement and publish
 on:
   push:
     branches:
+      - replace/stargate-independent
       - main
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
-  build-release:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release:')
+  verify:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.27.0'
           cache: true
-
-      - name: Build stargate-ui
+      - name: Validate source and installer
         run: |
-          chmod +x build.sh
-          ./build.sh --arch amd64
-      - name: Create GitHub release
+          set -euo pipefail
+          for script in deploy.sh build.sh build/core/build.sh stargate-ui.sh; do bash -n "$script"; done
+          test ! -f .gitmodules
+          test -f third_party/Xray-core/go.mod
+          test -f third_party/telemt/Cargo.toml
+          if git ls-files --stage | grep '^160000 '; then exit 1; fi
+      - name: Build full panel
+        run: ./build.sh --arch amd64
+      - name: API cookie regression
+        run: go test ./web -run '^TestVPNUICompatibleSessionCookie$' -count=1
+      - name: Full regression suite
+        run: |
+          export VPNUI_LOG_FOLDER="$RUNNER_TEMP/stargate-logs"
+          mkdir -p "$VPNUI_LOG_FOLDER"
+          export XRAY_LOCATION_ASSET="$GITHUB_WORKSPACE/corebundle/core"
+          go test ./... -count=1
+      - name: Upload validated binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: stargate-ui-amd64
+          path: build/out/stargate-ui-amd64
+          if-no-files-found: error
+      - name: Publish validated release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION="v1.9.4-custom.${GITHUB_RUN_NUMBER}"
-          gh release create "$VERSION" \
-            "build/out/stargate-ui-amd64" \
-            --title "$VERSION" \
-            --notes "Custom Stargate UI build from commit $GITHUB_SHA." \
-            --latest
+          set -euo pipefail
+          VERSION="v$(tr -d '[:space:]' < config/version)"
+          sha256sum build/out/stargate-ui-amd64 | sed 's#build/out/##' > build/out/SHA256SUMS
+          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --title "$VERSION" --notes "Validated independent Stargate build from $GITHUB_SHA." --latest

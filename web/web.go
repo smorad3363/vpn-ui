@@ -231,7 +231,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		sessionOptions.MaxAge = sessionMaxAge * 60 // minutes -> seconds
 	}
 	store.Options(sessionOptions)
-	engine.Use(sessions.Sessions("stargate-ui", store))
+	engine.Use(sessions.Sessions(sessionCookieName, store))
 	engine.Use(func(c *gin.Context) {
 		c.Set("base_path", basePath)
 	})
