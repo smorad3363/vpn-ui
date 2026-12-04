@@ -39,8 +39,6 @@ OUT_ROOT="$REPO_ROOT/corebundle/core"
 # shellcheck source=../lib/log.sh
 source "$REPO_ROOT/build/lib/log.sh" 2>/dev/null || { step(){ echo "==> $*"; }; ok(){ echo "  - $*"; }; info(){ echo "  $*"; }; warn(){ echo "  ! $*" >&2; }; err(){ echo "  x $*" >&2; }; hr(){ :; }; }
 
-XRAY_REPO="${XRAY_REPO:-https://github.com/Sir-MmD/Xray-core}"
-XRAY_REF="${XRAY_REF:-}"
 ARCHES=("${@:-amd64}")
 
 mkdir -p "$OUT_ROOT"
@@ -189,31 +187,8 @@ prepare_src() {
         echo "$REPO_ROOT/third_party/Xray-core"
         return
     fi
-    # Fallback: submodule not initialised. Clone into a PERSISTENT cache (default
-    # outside the repo so it survives fresh checkouts too) so we clone ONCE, then
-    # only `git fetch` to pick up updates on later runs — never re-clone every
-    # build. Override the location with XRAY_CACHE.
-    local cache="${XRAY_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/stargate-ui-build/Xray-core}"
-    if [[ -d "$cache/.git" ]]; then
-        info "reusing cached Xray-core clone ($cache); fetching updates" >&2
-        git -C "$cache" remote set-url origin "$XRAY_REPO" >/dev/null 2>&1 || true
-        if [[ -n "$XRAY_REF" ]]; then
-            git -C "$cache" fetch --depth 1 origin "$XRAY_REF" >&2 2>&1 &&
-                git -C "$cache" checkout -q FETCH_HEAD >&2 2>&1 || true
-        else
-            git -C "$cache" fetch --depth 1 origin >&2 2>&1 &&
-                git -C "$cache" checkout -q FETCH_HEAD >&2 2>&1 || true
-        fi
-    else
-        mkdir -p "$(dirname "$cache")"
-        step "cloning Xray-core into cache $cache (first time only)" >&2
-        if [[ -n "$XRAY_REF" ]]; then
-            git clone --depth 1 --branch "$XRAY_REF" "$XRAY_REPO" "$cache" >&2
-        else
-            git clone --depth 1 "$XRAY_REPO" "$cache" >&2
-        fi
-    fi
-    echo "$cache"
+    err "Pinned local Xray-core source is missing: third_party/Xray-core" >&2
+    return 1
 }
 
 build_core() {

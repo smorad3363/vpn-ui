@@ -1,0 +1,71 @@
+name: Stage pinned Stargate cores
+on:
+  push:
+    branches:
+      - replace/stargate-independent
+permissions:
+  contents: write
+jobs:
+  import-cores:
+    if: startsWith(github.event.head_commit.message, 'stage: import pinned cores')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Materialize exact tracked sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          for pair in 'Xray-core bacaa47268398bbeeddc9c3c88e1ee143101da21 53f01e74e04d8d3525eec2f898e7029ab2af2dac' 'telemt 1e6549df23136a676ef8ec36ef0f1d9af2a1083d 00a3dcee065256ac20b6c2a5dfe899c5be158380'; do
+            read -r name commit expected_tree <<< "$pair"
+            path="third_party/$name"
+            test "$(git -C "$path" rev-parse HEAD)" = "$commit"
+            test "$(git -C "$path" rev-parse HEAD^{tree})" = "$expected_tree"
+            if git -C "$path" ls-files --stage | grep '^160000 '; then
+              echo "Nested submodule requires separate review" >&2
+              exit 1
+            fi
+            git -C "$path" ls-files -z | tar -C "$path" -cf "$tmp/$name.tar" --null -T -
+            git rm --cached -f "$path"
+            rm -rf "$path"
+            mkdir -p "$path"
+            tar -C "$path" -xf "$tmp/$name.tar"
+            git add -f "$path"
+            tree="$(git write-tree)"
+            test "$(git rev-parse "$tree:$path")" = "$expected_tree"
+          done
+          git rm .gitmodules
+          test -f third_party/Xray-core/go.mod
+          test -f third_party/telemt/Cargo.toml
+          if git ls-files --stage | grep '^160000 '; then
+            echo "Unresolved gitlink" >&2
+            exit 1
+          fi
+          bash -n build/core/build.sh build.sh deploy.sh
+          git diff --cached --check -- .gitmodules
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Vendor exact pinned Stargate cores without external gitlinks'
+          git push origin HEAD:refs/heads/replace/stargate-independent
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.0'
+          cache: true
+      - name: Full build and Go tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build.sh --arch amd64
+          test -x build/out/stargate-ui-amd64
+          go test ./... -count=1
+      - name: Upload staging binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: stargate-ui-amd64-staging
+          path: build/out/stargate-ui-amd64
+          if-no-files-found: error
