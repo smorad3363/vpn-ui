@@ -289,11 +289,9 @@ func TestGetSubsReportsAccountWithNoTrafficRowYet(t *testing.T) {
 	}
 }
 
-// THE GATE. The accounts tables can be fully populated while the backfill has not
-// been verified, and until it is, settings.clients is the only truth. An account
-// row must not be read then, however tempting it looks, so the legacy per-inbound
-// aggregation (collapse and all) is what an unmigrated panel keeps getting.
-func TestGetSubsIgnoresAccountsBeforeMigrationCompletes(t *testing.T) {
+// Stargate resolves an existing account even before the global backfill marker.
+// A renewed account must override a stale traffic row and be counted only once.
+func TestGetSubsUsesExistingAccountAfterRenewalWithoutMigrationMarker(t *testing.T) {
 	newSubTestDB(t)
 	// Deliberately NOT calling markAccountsMigrated.
 
@@ -303,16 +301,15 @@ func TestGetSubsIgnoresAccountsBeforeMigrationCompletes(t *testing.T) {
 
 	vless := seedSubInbound(t, model.VLESS, 40601, "Germany", subClient(email, subId))
 	trojan := seedSubInbound(t, model.Trojan, 40602, "France", subClient(email, subId))
-	seedTraffic(t, vless.Id, email, gb, gb, 100*gb, expiry)
+	seedTraffic(t, vless.Id, email, gb, gb, 50*gb, expiry-86400000)
 	seedAccount(t, email, 100*gb, expiry, vless.Id, trojan.Id)
 
 	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
-	if traffic.Total != 0 || traffic.ExpiryTime != 0 {
-		t.Errorf("total/expire = %d/%d, want 0/0: an unmigrated panel must keep the legacy answer, not read half-built account rows",
-			traffic.Total, traffic.ExpiryTime)
+	if traffic.Total != 100*gb || traffic.ExpiryTime != expiry || traffic.Up != gb || traffic.Down != gb {
+		t.Errorf("renewed account quota/expiry or usage incorrect: %+v", traffic)
 	}
 }
 

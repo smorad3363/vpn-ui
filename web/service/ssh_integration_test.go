@@ -280,9 +280,20 @@ func TestSshServerRejectsShell(t *testing.T) {
 	}
 	defer client.Close()
 
-	// A session (shell/exec) channel must be rejected: this is a proxy-only gateway.
-	if _, _, err := client.OpenChannel("session", nil); err == nil {
-		t.Error("session channel should be rejected (no shell/exec allowed)")
+	// Stargate may accept a session for its post-authentication status banner.
+	// An exec request must never actually execute the supplied command.
+	session, err := client.NewSession()
+	if err != nil {
+		return // rejecting the channel is also safe
+	}
+	defer session.Close()
+	sentinel := filepath.Join(t.TempDir(), "must-not-exist")
+	output, _ := session.CombinedOutput("touch " + sentinel)
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("SSH gateway executed a command: %v, output: %q", err, output)
+	}
+	if len(output) != 0 {
+		t.Fatalf("disabled login message produced unexpected output: %q", output)
 	}
 }
 

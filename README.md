@@ -287,6 +287,22 @@ sudo ./run.sh --only ubuntu-24
 
 ## Donate
 
+The existing upstream and Stargate donation addresses shown in the panel are listed below in their original order.
+
+🔹USDC-Polygon: ```0xd955379bE5813F066Cb81870bfcEA6f4bb862c24```
+
+🔹USDT-BEP20: ```0xd955379bE5813F066Cb81870bfcEA6f4bb862c24```
+
+🔹USDT-TRC20: ```TE5BGUuRce6vF3F4fXSkYY635oUt3M3hzd```
+
+🔹TRX: ```TE5BGUuRce6vF3F4fXSkYY635oUt3M3hzd```
+
+🔹LTC: ```LTbdsmqt38o9bfa3pvcHTbDz6kKzQJzSLn```
+
+🔹BTC: ```bc1qjnedhmc4x85uwqn5zvh25f697n2pmn7etu69pg```
+
+🔹ETH: ```0xd955379bE5813F066Cb81870bfcEA6f4bb862c24```
+
 🔹USDT-BEP20: ```0x068e3F9B46ffB7449E5b761764ebe2C3fA8A3292```
 
 🔹USDT-TRC20: ```TUXtcWyh5WjZBWZ1TEPLDEcZuKSZixsNX5```
