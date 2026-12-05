@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
@@ -21,7 +22,7 @@ type ConfigExport struct {
 // and subscription server. This keeps both surfaces on the same renderer.
 var RenderSalesConfig func(subId, host string) ([]ConfigExport, error)
 
-func (SalesService) ConfigArchive(actor *model.User, id int, host string) ([]byte, error) {
+func (SalesService) ConfigFiles(actor *model.User, id int, host string) ([]ConfigExport, error) {
 	if actor == nil || RenderSalesConfig == nil {
 		return nil, ErrSalesScope
 	}
@@ -37,7 +38,7 @@ func (SalesService) ConfigArchive(actor *model.User, id int, host string) ([]byt
 	if err := tx.Take(&account, id).Error; err != nil {
 		return nil, err
 	}
-	if !account.Enable || account.SubID == "" {
+	if !account.Enable || account.SubID == "" || account.ExpiryTime > 0 && account.ExpiryTime <= time.Now().UnixMilli() {
 		return nil, errors.New("service is not active")
 	}
 	files, err := RenderSalesConfig(account.SubID, host)
@@ -46,6 +47,14 @@ func (SalesService) ConfigArchive(actor *model.User, id int, host string) ([]byt
 	}
 	if len(files) == 0 {
 		return nil, errors.New("no usable configuration is available")
+	}
+	return files, nil
+}
+
+func (sales SalesService) ConfigArchive(actor *model.User, id int, host string) ([]byte, error) {
+	files, err := sales.ConfigFiles(actor, id, host)
+	if err != nil {
+		return nil, err
 	}
 	var output bytes.Buffer
 	archive := zip.NewWriter(&output)

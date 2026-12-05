@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -58,6 +59,7 @@ type RecoveryManifest struct {
 	Database   string            `json:"database"`
 	Unit       string            `json:"unit"`
 	Env        map[string]string `json:"environment"`
+	Domains    []string          `json:"domains"`
 	Inbounds   []RecoveryInbound `json:"inbounds"`
 	Files      []RecoveryFile    `json:"files"`
 }
@@ -296,6 +298,9 @@ func recoveryInventoryFromSnapshot(snap, executable, databasePath string, includ
 			rows.Close()
 			return inv, err
 		}
+		if (key == "webDomain" || key == "subDomain") && value != "" {
+			inv.manifest.Domains = append(inv.manifest.Domains, value)
+		}
 		if key == "systemdServiceName" && value != "" {
 			inv.manifest.Unit = value
 		}
@@ -337,25 +342,54 @@ func recoveryInventoryFromSnapshot(snap, executable, databasePath string, includ
 			return inv, fmt.Errorf("invalid TLS pair %s: %w", pair[0], err)
 		}
 	}
+	domains, err := db.Query("SELECT DISTINCT host FROM sales_domains WHERE host <> ''")
+	if err != nil {
+		return inv, err
+	}
+	for domains.Next() {
+		var domain string
+		if err := domains.Scan(&domain); err != nil {
+			domains.Close()
+			return inv, err
+		}
+		inv.manifest.Domains = append(inv.manifest.Domains, domain)
+	}
+	if err := errors.Join(domains.Err(), domains.Close()); err != nil {
+		return inv, err
+	}
+	slices.Sort(inv.manifest.Domains)
+	inv.manifest.Domains = slices.Compact(inv.manifest.Domains)
 	if !includeRuntime {
 		return inv, nil
 	}
 	if inv.manifest.Unit == "" {
 		inv.manifest.Unit = "stargate-ui"
 	}
-	for _, key := range []string{"VPNUI_DB_FOLDER", "VPNUI_BIN_FOLDER", "VPNUI_LOG_FOLDER", "VPNUI_TRUSTED_PROXIES", "VPNUI_LOG_LIMIT_MB", "XRAY_LOCATION_ASSET"} {
+	for _, key := range recoveryEnvironment {
 		if value := os.Getenv(key); value != "" {
 			inv.manifest.Env[key] = value
 		}
 	}
 	for _, root := range []string{filepath.Join(base, "cert"), config.GetBinFolderPath(),
 		DefaultSSLStoreRoot(), sslLegacyAcmeHome(), "/etc/stargate-ui-ikev2",
-		"/etc/stargate-ui-sstp", "/etc/stargate-ui-mtproto", "/usr/local/etc/stargate-ui"} {
+		"/etc/stargate-ui-sstp", "/etc/stargate-ui-mtproto", "/etc/stargate-ui",
+		"/usr/local/etc/stargate-ui"} {
 		if !filepath.IsAbs(root) {
 			root = filepath.Join(base, root)
 		}
 		if err := inv.addTree(root); err != nil {
 			return inv, err
+		}
+	}
+	if assets := os.Getenv("XRAY_LOCATION_ASSET"); assets != "" {
+		paths, err := filepath.Glob(filepath.Join(assets, "*.dat"))
+		if err != nil {
+			return inv, err
+		}
+		for _, path := range paths {
+			if err := inv.add(path, path, true); err != nil {
+				return inv, err
+			}
 		}
 	}
 	unit := inv.manifest.Unit + ".service"
@@ -562,6 +596,9 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient age.Recipient)
 	status.SHA256 = hex.EncodeToString(digest.Sum(nil))
 	for pos := int64(0); pos < status.Size; pos += recoveryPartSize {
 		size := min(recoveryPartSize, status.Size-pos)
+		if len(status.Parts) >= 1024 {
+			return status, errors.New("recovery exceeds the maximum part count")
+		}
 		partHash := sha256.New()
 		if _, err := io.Copy(partHash, io.NewSectionReader(file, pos, size)); err != nil {
 			return status, err
@@ -652,8 +689,8 @@ func readRecoveryBundle(input io.Reader, identity age.Identity, staging string) 
 		extracted[header.Name] = RecoveryFile{Size: n, SHA256: hex.EncodeToString(hash.Sum(nil))}
 	}
 	// Drain through the final AEAD chunk and the gzip checksum.
-	if _, err := io.Copy(io.Discard, io.LimitReader(compressed, 1)); err != nil {
-		return manifest, err
+	if size, err := io.Copy(io.Discard, io.LimitReader(compressed, 1)); err != nil || size != 0 {
+		return manifest, errors.New("unexpected trailing data in recovery archive")
 	}
 	if size, err := io.Copy(io.Discard, io.LimitReader(decrypted, 1)); err != nil || size != 0 {
 		return manifest, errors.New("unexpected trailing data in recovery bundle")

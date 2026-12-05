@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,14 +29,15 @@ func logBudget() int64 {
 }
 
 type rotatingLog struct {
-	mu        sync.Mutex
-	dir       string
-	name      string
-	budget    int64
-	file      *os.File
-	size      int64
-	nextPrune time.Time
-	dropped   atomic.Int64
+	mu         sync.Mutex
+	dir        string
+	name       string
+	budget     int64
+	file       *os.File
+	size       int64
+	nextPrune  time.Time
+	nextRotate time.Time
+	dropped    atomic.Int64
 }
 
 func (l *rotatingLog) chunkLimit() int64 {
@@ -61,7 +63,8 @@ func (l *rotatingLog) open() error {
 		return err
 	}
 	l.file, l.size = f, stat.Size()
-	if l.size >= l.chunkLimit() {
+	l.nextRotate = stat.ModTime().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+	if l.size >= l.chunkLimit() || l.size > 0 && time.Now().After(l.nextRotate) {
 		err = l.rotate()
 	} else {
 		err = l.prune(0)
@@ -97,7 +100,7 @@ func (l *rotatingLog) Write(data []byte) (int, error) {
 			return 0, err
 		}
 	}
-	if l.size+int64(len(data)) > l.chunkLimit() {
+	if l.size+int64(len(data)) > l.chunkLimit() || l.size > 0 && time.Now().After(l.nextRotate) {
 		if err := l.rotate(); err != nil {
 			l.dropped.Add(1)
 			return 0, err
@@ -116,6 +119,7 @@ func (l *rotatingLog) Write(data []byte) (int, error) {
 }
 
 func (l *rotatingLog) rotate() error {
+	l.nextRotate = time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
 	if err := l.prune(l.budget / 4); err != nil {
 		return err
 	}
@@ -298,5 +302,9 @@ func MarkRequestArchiveSent(path string) error {
 	l := apiLog()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return os.Rename(path, path[:len(path)-4]+".sent.zip")
+	if filepath.Dir(path) != l.dir || !strings.HasPrefix(path, l.path()+".") ||
+		!strings.HasSuffix(path, ".zip") || strings.HasSuffix(path, ".sent.zip") {
+		return errors.New("invalid request archive path")
+	}
+	return os.Rename(path, strings.TrimSuffix(path, ".zip")+".sent.zip")
 }

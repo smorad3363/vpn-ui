@@ -456,6 +456,7 @@ func (s *Server) startTask() {
 	s.cron.AddJob("@every 10s", job.NewCheckClientIpJob())
 
 	// Full backup and log delivery have an independent scheduler.
+	service.RefreshRecoverySetupAlerts()
 	s.cron.AddFunc("@every 5m", func() { service.RunPortableRecovery(false) })
 	// Clean Xray client IP logs daily.
 	s.cron.AddJob("@daily", job.NewClearLogsJob())

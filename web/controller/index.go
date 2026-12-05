@@ -96,14 +96,16 @@ func (a *IndexController) login(c *gin.Context) {
 			return
 		}
 
-		logger.Warningf("login rejected username=%q ip=%q", form.Username, getRemoteIp(c))
-		a.tgbot.UserLoginNotify(safeUser, getRemoteIp(c), timeStr, 0)
+		remote := getRemoteIp(c)
+		attempts := recordLoginFailure(remote, time.Now())
+		logger.Warningf("login rejected username=%q ip=%q recent_attempts=%d", form.Username, remote, attempts)
+		a.tgbot.UserLoginNotify(safeUser, remote, timeStr, 0, attempts)
 		pureJsonMsg(c, http.StatusOK, false, I18nWeb(c, "pages.login.toasts.wrongUsernameOrPassword"))
 		return
 	}
 
 	logger.Infof("%s logged in successfully, Ip Address: %s\n", safeUser, getRemoteIp(c))
-	a.tgbot.UserLoginNotify(safeUser, getRemoteIp(c), timeStr, 1)
+	a.tgbot.UserLoginNotify(safeUser, getRemoteIp(c), timeStr, 1, 0)
 
 	SetAuditActor(c, user)
 	session.SetLoginUser(c, user)

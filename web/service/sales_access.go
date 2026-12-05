@@ -67,10 +67,12 @@ func SalesEndpoint(inboundId int, email, host string) string {
 	}
 	var domain model.SalesDomain
 	err := db.Table("sales_domains").
-		Joins("JOIN service_ownerships ON service_ownerships.user_id = sales_domains.user_id").
-		Joins("JOIN accounts ON accounts.id = service_ownerships.account_id").
-		Joins("JOIN account_inbounds ON account_inbounds.account_id = accounts.id AND account_inbounds.inbound_id = sales_domains.inbound_id").
+		Joins("JOIN account_inbounds ON account_inbounds.inbound_id = sales_domains.inbound_id").
+		Joins("JOIN accounts ON accounts.id = account_inbounds.account_id").
 		Where("sales_domains.inbound_id = ? AND LOWER(TRIM(accounts.email)) = ?", inboundId, accountKey(email)).
+		Where(`(EXISTS (SELECT 1 FROM service_ownerships WHERE account_id = accounts.id AND user_id = sales_domains.user_id)
+			OR EXISTS (SELECT 1 FROM reseller_clients WHERE LOWER(TRIM(reseller_clients.email)) = LOWER(TRIM(accounts.email))
+				AND reseller_clients.user_id = sales_domains.user_id))`).
 		Take(&domain).Error
 	if err == nil && domain.Host != "" {
 		return domain.Host

@@ -36,7 +36,8 @@ function initSales({ root, labels }) {
             modes: ['allocated', 'metered', 'accounts'], operators: [], policies: [], frozen: {},
             policy: {}, products: [], wallets: [], accounts: [], quote: null,
             order: { key: operationKey(), email: '', months: 1, single: null, inbounds: [], allocated: {} },
-            profile: null, profileProducts: [], freezeForm: null, action: null,
+            profile: null, profileProducts: [], freezeForm: null, action: null, codes: null,
+            ownership: { accountId: null, userId: null, reason: '' },
             credit: { unit: '', amount: 0, reason: '', key: operationKey() },
             recovery: null, events: [], emptyEvents: false, filters: {}
         },
@@ -137,6 +138,16 @@ function initSales({ root, labels }) {
                     await request('/credit', { key, unit, reason, userId: this.profile.userId, delta: amount * (unit === 'bytes' ? gibibyte : 1) });
                     await this.editProfile(this.profile.userId);
                 }, true);
+            },
+            assignOwner() {
+                return this.run(async () => {
+                    await request('/owner', this.ownership);
+                    this.ownership = { accountId: null, userId: null, reason: '' };
+                }, true);
+            },
+            loadCodes(id) {
+                this.codes = null;
+                return this.run(async () => { this.codes = await request('/codes/' + id) || []; });
             },
             openFreeze(user) {
                 return this.run(async () => {

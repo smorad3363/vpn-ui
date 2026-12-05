@@ -12,7 +12,7 @@ import (
 
 func recoveryCLI(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: recovery key | recovery restore --bundle FILE --identity FILE [--apply]")
+		return errors.New("usage: recovery key | recovery restore --bundle FILE --identity FILE [--apply [--start]]")
 	}
 	switch args[0] {
 	case "key":
@@ -28,11 +28,15 @@ func recoveryCLI(args []string) error {
 		key := flags.String("identity", "", "offline recovery private key file")
 		root := flags.String("root", "/", "destination filesystem root")
 		apply := flags.Bool("apply", false, "restore verified files to a clean destination")
+		start := flags.Bool("start", false, "prepare the blank host and start the restored service")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
 		if *path == "" || *key == "" {
 			return errors.New("bundle and identity files are required")
+		}
+		if *start && (!*apply || *root != "/" || os.Geteuid() != 0) {
+			return errors.New("--start requires --apply on the root filesystem as root")
 		}
 		identity, err := service.RecoveryIdentity(*key)
 		if err != nil {
@@ -49,7 +53,14 @@ func recoveryCLI(args []string) error {
 		}
 		encoder := json.NewEncoder(os.Stdout)
 		encoder.SetIndent("", "  ")
-		return encoder.Encode(manifest)
+		if err := encoder.Encode(manifest); err != nil {
+			return err
+		}
+		if *start {
+			initLogger()
+			return service.StartRestoredHost(manifest)
+		}
+		return nil
 	default:
 		return errors.New("unknown recovery command")
 	}

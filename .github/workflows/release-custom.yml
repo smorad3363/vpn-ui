@@ -38,9 +38,12 @@ jobs:
         run: sudo -n python3 test_unit/upgrade_regression_test.py
       - name: Compare legacy HTTP API to the published source
         run: bash test_unit/compare_legacy_api.sh
+      - name: Build full panel
+        run: ./build.sh --arch amd64
       - name: Full regression suite
         env:
           VPNUI_LOG_FOLDER: ${{ runner.temp }}/panel-test-logs
+          XRAY_LOCATION_ASSET: ${{ github.workspace }}/corebundle/core
         run: |
           mkdir -p "$VPNUI_LOG_FOLDER"
           log="$RUNNER_TEMP/go-tests.json"
@@ -49,8 +52,6 @@ jobs:
             exit 1
           fi
           go test ./web/service -run '^$' -fuzz '^FuzzValidSalesHost$' -fuzztime 5s
-      - name: Build full panel
-        run: ./build.sh --arch amd64
       - name: Upload full regression log
         if: always()
         uses: actions/upload-artifact@v4

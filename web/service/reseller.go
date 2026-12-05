@@ -352,7 +352,10 @@ func (s *ResellerService) OwnsClientEmail(email string, userId int) (bool, error
 func (s *ResellerService) OwnedEmails(userId int) (map[string]bool, error) {
 	var emails []string
 	err := database.GetDB().Model(&model.ResellerClient{}).
-		Where("user_id = ?", userId).Pluck("email", &emails).Error
+		Where("user_id = ?", userId).
+		Where(`NOT EXISTS (SELECT 1 FROM sold_services JOIN accounts ON accounts.id = sold_services.account_id
+			WHERE LOWER(TRIM(accounts.email)) = LOWER(TRIM(reseller_clients.email))
+			AND (sold_services.provisioning = 1 OR sold_services.delete_pending = 1))`).Pluck("email", &emails).Error
 	if err != nil {
 		return nil, err
 	}
@@ -1324,16 +1327,16 @@ func (s *ResellerService) manageable(caller *model.User, id int) (*model.User, *
 // UpdateReseller edits a reseller. An empty password leaves the existing one
 // alone. AllowanceGB is ignored here; see Recharge.
 func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec ResellerSpec) error {
+	user, _, err := s.manageable(caller, id)
+	if err != nil {
+		return err
+	}
 	managed, err := activeSalesPolicy(database.GetDB(), id)
 	if err != nil {
 		return err
 	}
 	if managed {
 		return ErrManagedService
-	}
-	user, _, err := s.manageable(caller, id)
-	if err != nil {
-		return err
 	}
 	spec.Username = normalizeUsername(spec.Username)
 	if spec.Username == "" {
@@ -1395,16 +1398,16 @@ func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec Resell
 // Recharge moves a reseller's allowance. Positive tops them up; negative takes
 // back, clamped so an allowance never goes below zero.
 func (s *ResellerService) Recharge(caller *model.User, id int, deltaBytes int64) error {
+	_, profile, err := s.manageable(caller, id)
+	if err != nil {
+		return err
+	}
 	managed, err := activeSalesPolicy(database.GetDB(), id)
 	if err != nil {
 		return err
 	}
 	if managed {
 		return ErrManagedService
-	}
-	_, profile, err := s.manageable(caller, id)
-	if err != nil {
-		return err
 	}
 	next := profile.AllowanceBytes + deltaBytes
 	if next < 0 {
@@ -1441,16 +1444,16 @@ type DeleteResult struct {
 // failure leaves "some accounts gone, reseller still owns the rest" (retryable)
 // rather than a deleted reseller with live accounts nobody bills.
 func (s *ResellerService) DeleteReseller(caller *model.User, id int, mode string) (DeleteResult, error) {
+	user, _, err := s.manageable(caller, id)
+	if err != nil {
+		return DeleteResult{}, err
+	}
 	managed, err := activeSalesPolicy(database.GetDB(), id)
 	if err != nil {
 		return DeleteResult{}, err
 	}
 	if managed {
 		return DeleteResult{}, ErrManagedService
-	}
-	user, _, err := s.manageable(caller, id)
-	if err != nil {
-		return DeleteResult{}, err
 	}
 	db := database.GetDB()
 	var rows []model.ResellerClient

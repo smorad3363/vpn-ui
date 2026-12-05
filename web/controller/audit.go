@@ -3,6 +3,7 @@ package controller
 import (
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -60,4 +61,39 @@ func AuditRequests() gin.HandlerFunc {
 		}()
 		c.Next()
 	}
+}
+
+type loginFailureWindow struct {
+	first time.Time
+	count int
+}
+
+var loginFailureMu sync.Mutex
+var loginFailures = map[string]loginFailureWindow{}
+
+func recordLoginFailure(ip string, now time.Time) int {
+	loginFailureMu.Lock()
+	defer loginFailureMu.Unlock()
+	const window = 5 * time.Minute
+	entry, exists := loginFailures[ip]
+	if !exists && len(loginFailures) >= 4096 {
+		var oldest string
+		var earliest time.Time
+		for addr, cached := range loginFailures {
+			if now.Sub(cached.first) >= window {
+				delete(loginFailures, addr)
+			} else if earliest.IsZero() || cached.first.Before(earliest) {
+				oldest, earliest = addr, cached.first
+			}
+		}
+		if len(loginFailures) >= 4096 {
+			delete(loginFailures, oldest)
+		}
+	}
+	if entry.first.IsZero() || now.Sub(entry.first) >= window {
+		entry = loginFailureWindow{first: now}
+	}
+	entry.count++
+	loginFailures[ip] = entry
+	return entry.count
 }

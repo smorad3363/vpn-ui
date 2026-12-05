@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/base64"
 	"errors"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 	"github.com/mhsanaei/3x-ui/v2/web/session"
+	"github.com/skip2/go-qrcode"
 )
 
 type SalesController struct {
@@ -29,6 +31,7 @@ func NewSalesController(panel *gin.RouterGroup) {
 	group.GET("", a.page)
 	group.GET("/me", a.me)
 	group.GET("/config/:id", a.config)
+	group.GET("/codes/:id", a.codes)
 	group.POST("/quote", a.quote)
 	group.POST("/create", a.create)
 	group.GET("/operation/:key", a.operation)
@@ -374,11 +377,24 @@ func (a *InboundController) processSales(radius *service.RadiusService) {
 		return
 	}
 	for _, sale := range pending {
-		if err := sales.ActivateSale(sale.AccountId); err != nil {
-			logger.Warning("activating a prepared sale:", err)
-			continue
+		var failure error
+		if len(sale.Inbounds) == 0 {
+			failure = errors.New("prepared service has no inbounds")
 		}
-		failure := a.reconcileForInbounds(sale.Inbounds, true)
+		for _, id := range sale.Inbounds {
+			inbound, err := a.inboundService.GetInbound(id)
+			if err != nil || !inbound.Enable {
+				failure = errors.New("a prepared service inbound is unavailable")
+				break
+			}
+		}
+		if failure == nil {
+			if err := sales.ActivateSale(sale.AccountId); err != nil {
+				logger.Warning("activating a prepared sale:", err)
+				continue
+			}
+			failure = a.reconcileForInbounds(sale.Inbounds, true)
+		}
 		if failure == nil {
 			failure = a.xrayService.RestartXray(false)
 		}
@@ -441,4 +457,33 @@ func (a *SalesController) config(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Content-Disposition", "attachment; filename=configuration.zip")
 	c.Data(http.StatusOK, "application/zip", data)
+}
+
+func (a *SalesController) codes(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	files, err := a.sales.ConfigFiles(session.GetLoginUser(c), id, browserHost(c))
+	if err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	var codes []string
+	var sources []string
+	for _, file := range files {
+		if file.Name == "connection-links.txt" {
+			sources = append(sources, strings.Split(file.Content, "\n")...)
+		}
+		if strings.HasSuffix(file.Name, ".conf") && strings.HasPrefix(file.Content, "[Interface]") {
+			sources = append(sources, file.Content)
+		}
+	}
+	for _, source := range sources {
+		if source == "" || len(codes) >= 32 {
+			continue
+		}
+		if png, err := qrcode.Encode(source, qrcode.Medium, 256); err == nil {
+			codes = append(codes, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(png))
+		}
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, codes, nil)
 }

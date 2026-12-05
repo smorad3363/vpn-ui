@@ -1301,7 +1301,24 @@ func (a *InboundController) copyInboundClients(c *gin.Context) {
 		return
 	}
 
-	result, needRestart, err := a.inboundService.CopyInboundClients(targetID, req.SourceInboundID, req.ClientEmails, req.Flow)
+	var scope map[string]bool
+	if user := session.GetLoginUser(c); user != nil && !user.IsSuperAdmin {
+		source, err := a.inboundService.GetInbound(req.SourceInboundID)
+		if err != nil || !a.filterInboundForCaller(c, source) {
+			jsonMsg(c, I18nWeb(c, "pages.inbounds.notFound"), errNotOwned)
+			return
+		}
+		clients, err := a.inboundService.GetClients(source)
+		if err != nil {
+			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+			return
+		}
+		scope = make(map[string]bool, len(clients))
+		for _, client := range clients {
+			scope[service.AccountKeyOf(client.Email)] = true
+		}
+	}
+	result, needRestart, err := a.inboundService.CopyInboundClientsScoped(targetID, req.SourceInboundID, req.ClientEmails, req.Flow, scope)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return

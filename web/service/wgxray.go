@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
-	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
+	"github.com/mhsanaei/3x-ui/v2/util/common"
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
@@ -469,6 +469,7 @@ func RenderWireguardXrayConfigs(inbound *model.Inbound, email, endpointHost stri
 	if inbound == nil || inbound.Protocol != model.WireGuard {
 		return nil, common.NewError("not an Xray wireguard inbound")
 	}
+	endpointHost = SalesEndpoint(inbound.Id, email, endpointHost)
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(inbound.Settings), &raw); err != nil {
 		return nil, err

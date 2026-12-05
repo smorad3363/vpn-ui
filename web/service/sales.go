@@ -296,6 +296,26 @@ func describeSalesProduct(inbound model.Inbound, host string) SalesProduct {
 	if json.Unmarshal([]byte(inbound.Settings), &values) != nil {
 		return product
 	}
+	// The first advertised endpoint is used in the operator's preview.
+	// Exporters still render every valid endpoint using its original port.
+	var proxies []model.ClientExternalProxy
+	_ = json.Unmarshal(values["externalProxy"], &proxies)
+	if len(proxies) == 0 {
+		var stream struct {
+			ExternalProxy []model.ClientExternalProxy `json:"externalProxy"`
+		}
+		_ = json.Unmarshal([]byte(inbound.StreamSettings), &stream)
+		proxies = stream.ExternalProxy
+	}
+	for _, proxy := range proxies {
+		if proxy.Dest == "" {
+			continue
+		}
+		if proxy.Port > 0 {
+			product.Port = proxy.Port
+		}
+		break
+	}
 	switch inbound.Protocol {
 	case model.WGC, model.AWG:
 		product.DeviceLimit = wgcDecodeUserLimit(values)

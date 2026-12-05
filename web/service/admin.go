@@ -576,6 +576,24 @@ func (s *AdminService) ClientEmailAccess() (map[string]map[int]bool, error) {
 		note(ct.Email, ct.InboundId)
 	}
 
+	var sold []struct {
+		Email         string
+		UserId        int
+		Provisioning  bool
+		DeletePending bool
+	}
+	if err := db.Table("sold_services").Select("accounts.email, sold_services.user_id, sold_services.provisioning, sold_services.delete_pending").
+		Joins("JOIN accounts ON accounts.id = sold_services.account_id").Scan(&sold).Error; err != nil {
+		return nil, err
+	}
+	restricted := map[string]map[int]bool{}
+	for _, service := range sold {
+		admins := map[int]bool{}
+		if !service.Provisioning && !service.DeletePending {
+			admins[service.UserId] = true
+		}
+		restricted[accountKey(service.Email)] = admins
+	}
 	out := make(map[string]map[int]bool, len(idsByKey))
 	for key, ids := range idsByKey {
 		admins := map[int]bool{}
@@ -583,6 +601,9 @@ func (s *AdminService) ClientEmailAccess() (map[string]map[int]bool, error) {
 			for userId := range adminsByInbound[id] {
 				admins[userId] = true
 			}
+		}
+		if owners, found := restricted[key]; found {
+			admins = owners
 		}
 		if len(admins) == 0 {
 			continue

@@ -139,6 +139,21 @@ func (s *SubService) inboundConfigFiles(inbound *model.Inbound, email, host stri
 		}
 		return out
 
+	case model.WireGuard:
+		configs, err := service.RenderWireguardXrayConfigs(inbound, email, host)
+		if err != nil {
+			return nil
+		}
+		var files []SubConfigFile
+		for i, config := range configs {
+			files = append(files, SubConfigFile{
+				Key: fmt.Sprintf("wg-%d-%d", inbound.Id, i), Protocol: string(model.WireGuard),
+				Label: "WireGuard", Filename: configFilename(inbound.Remark, "wg", strconv.Itoa(i+1), "conf"),
+				ContentType: "application/x-wireguard-profile", Content: config.Config,
+			})
+		}
+		return files
+
 	case model.WGC:
 		cfgs, err := s.wgcService.RenderClientConfigs(inbound, email, host)
 		if err != nil {

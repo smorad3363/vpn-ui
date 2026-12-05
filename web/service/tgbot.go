@@ -4102,7 +4102,7 @@ func (t *Tgbot) prepareServerUsageInfo() string {
 }
 
 // UserLoginNotify sends a notification about user login attempts to admins.
-func (t *Tgbot) UserLoginNotify(username string, ip string, time string, status LoginStatus) {
+func (t *Tgbot) UserLoginNotify(username string, ip string, time string, status LoginStatus, recent int) {
 	if !t.IsRunning() {
 		return
 	}
@@ -4125,6 +4125,7 @@ func (t *Tgbot) UserLoginNotify(username string, ip string, time string, status 
 	case LoginFail:
 		msg += t.I18nBot("tgbot.messages.loginFailed")
 		msg += t.I18nBot("tgbot.messages.hostname", "Hostname=="+hostname)
+		msg += fmt.Sprintf("Attempts in 5 minutes: %d\n", recent)
 	}
 	msg += t.I18nBot("tgbot.messages.username", "Username=="+username)
 	msg += t.I18nBot("tgbot.messages.ip", "IP=="+ip)

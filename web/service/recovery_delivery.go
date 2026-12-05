@@ -199,6 +199,17 @@ func RunPortableRecovery(create bool) {
 	}
 }
 
+// Publish missing recovery settings without a network call at startup.
+func RefreshRecoverySetupAlerts() {
+	settings, err := RecoverySettings()
+	if err != nil || settings.Recipient == "" {
+		_ = SetOperationalAlert("backup/local", 4, "Recovery public key has not been configured")
+	}
+	if err != nil || settings.ChatId <= 0 {
+		_ = SetOperationalAlert("backup/telegram", 4, "Configure the Telegram bot and private backup chat")
+	}
+}
+
 func RecoveryBotConfigured() bool {
 	settings, err := RecoverySettings()
 	return err == nil && settings.ChatId > 0 && (&Tgbot{}).IsRunning()

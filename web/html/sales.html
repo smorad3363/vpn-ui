@@ -28,6 +28,19 @@
         </div>
       </div>
     </article>
+    <details class="sales-card">
+      <summary>{{ i18n "sales.assignOwner" }}</summary>
+      <form class="sales-grid sales-editor" @submit.prevent="assignOwner">
+        <label>{{ i18n "sales.accountId" }}<input v-model.number="ownership.accountId" type="number" min="1" required></label>
+        <label>{{ i18n "sales.operatorId" }}
+          <select v-model.number="ownership.userId" required>
+            <option v-for="operator in operators.filter(user => !user.isReseller)" :key="operator.id" :value="operator.id">[[ operator.username ]]</option>
+          </select>
+        </label>
+        <label>{{ i18n "sales.reason" }}<input v-model.trim="ownership.reason" required maxlength="240"></label>
+        <div class="sales-actions"><button class="ant-btn" :disabled="busy">{{ i18n "save" }}</button></div>
+      </form>
+    </details>
     <article v-if="freezeForm" class="sales-card">
       <h2>[[ freezeForm.username ]]</h2>
       <p>[[ labels.affected ]] [[ freezeForm.count ]]</p>
@@ -203,12 +216,20 @@
       </div>
       <div class="sales-actions">
         <a v-if="item.account.status === 'active'" class="ant-btn" :href="api+'/config/'+item.account.accountId">{{ i18n "sales.config" }}</a>
+        <button v-if="item.account.status === 'active'" class="ant-btn" @click="loadCodes(item.account.accountId)">QR</button>
         <a v-if="item.subscription" class="ant-btn" :href="item.subscription" target="_blank" rel="noopener noreferrer">{{ i18n "sales.subscription" }}</a>
         <button v-if="!root && actionable(item)" class="ant-btn" @click="openAction(item, 'renew')">{{ i18n "sales.renew" }}</button>
         <button v-if="!root && actionable(item) && item.account.mode === 'allocated'" class="ant-btn" @click="openAction(item, 'add-volume')">{{ i18n "sales.volume" }}</button>
         <button v-if="root && actionable(item)" class="ant-btn" @click="openAction(item, 'freeze')">{{ i18n "sales.freeze" }}</button>
         <button v-if="root && item.account.status === 'paused'" class="ant-btn" @click="openAction(item, 'unfreeze')">{{ i18n "sales.unfreeze" }}</button>
         <button v-if="actionable(item) && (root || item.account.mode === 'metered')" class="ant-btn ant-btn-danger" @click="openAction(item, 'delete')">{{ i18n "delete" }}</button>
+      </div>
+    </div>
+    <div v-if="codes" class="sales-editor">
+      <button class="ant-btn" @click="codes = null">{{ i18n "close" }}</button>
+      <p v-if="!codes.length">{{ i18n "noData" }}</p>
+      <div class="sales-actions" v-else>
+        <img v-for="(code, index) in codes" :key="index" :src="code" alt="QR" width="160" height="160">
       </div>
     </div>
     <form v-if="action" class="sales-grid sales-editor" @submit.prevent="submitAction">
