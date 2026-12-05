@@ -905,6 +905,10 @@ func (s *OpenVpnService) StopServices() {
 // points at whatever address the admin is actually using — the same way xray
 // share-links resolve their host from location.hostname.
 func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto string, panelHost string) (string, error) {
+	return s.GenerateClientConfigForAccount(inbound, proto, panelHost, "")
+}
+
+func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, proto, panelHost, email string) (string, error) {
 	settings, err := s.parseSettings(inbound)
 	if err != nil {
 		return "", err
@@ -955,7 +959,7 @@ func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto stri
 		if epPort == 0 {
 			epPort = port
 		}
-		remotes = append(remotes, remote{dest, epPort})
+		remotes = append(remotes, remote{SalesEndpoint(inbound.Id, email, dest), epPort})
 	}
 	if len(remotes) == 0 {
 		// No external proxy configured: point the profile at the host the operator
@@ -973,7 +977,7 @@ func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto stri
 		if host == "" {
 			return "", fmt.Errorf("could not determine server address")
 		}
-		remotes = append(remotes, remote{host, port})
+		remotes = append(remotes, remote{SalesEndpoint(inbound.Id, email, host), port})
 	}
 
 	var b strings.Builder
@@ -1056,8 +1060,8 @@ func (s *OpenVpnService) GenerateSelfSignedCA() (string, string, string, string,
 	caTemplate := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject: pkix.Name{
-			Organization: []string{"stargate-ui"},
-			CommonName:   "stargate-ui OpenVPN CA",
+			Organization: []string{"Network Services"},
+			CommonName:   "OpenVPN CA",
 		},
 		NotBefore:             time.Now(),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour), // 10 years
@@ -1087,8 +1091,8 @@ func (s *OpenVpnService) GenerateSelfSignedCA() (string, string, string, string,
 	serverTemplate := &x509.Certificate{
 		SerialNumber: big.NewInt(2),
 		Subject: pkix.Name{
-			Organization: []string{"stargate-ui"},
-			CommonName:   "stargate-ui OpenVPN Server",
+			Organization: []string{"Network Services"},
+			CommonName:   "OpenVPN Server",
 		},
 		NotBefore: time.Now(),
 		NotAfter:  time.Now().Add(10 * 365 * 24 * time.Hour),

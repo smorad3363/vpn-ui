@@ -1,0 +1,26 @@
+.sales-layout {display:grid;gap:16px;max-width:1120px;margin:auto}
+.sales-card {padding:20px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-xl);color:var(--text);min-width:0}
+.sales-card h2 {margin:0 0 12px;color:inherit;font-size:1.04rem}
+.sales-card .ant-btn {white-space:normal;height:auto;min-height:34px}
+.sales-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sales-actions h2 {margin:0;margin-inline-end:auto}
+.sales-row {padding:12px 0;border-top:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.sales-row > div:first-child,.sales-row > strong {flex:1}
+.sales-row small {display:block;color:var(--muted)}
+.sales-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
+.sales-grid label {display:block;min-width:0}
+.sales-grid input:not([type=checkbox],[type=radio]),.sales-grid select {display:block;width:100%;margin-top:4px;padding:7px 10px;background:var(--surface);color:var(--text);border:1px solid var(--border-strong);border-radius:var(--radius-sm)}
+.sales-grid fieldset {border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;min-width:0}
+.sales-grid legend {padding:0 5px;width:auto;margin:0;font-size:inherit;color:inherit}
+.sales-wide {grid-column:1/-1}
+.sales-grid .sales-inline {display:inline-flex;align-items:center;gap:5px;margin-inline-end:12px}
+.sales-grant {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:6px 0}
+.sales-balance,.sales-message {margin:0;padding:8px 12px;border:1px solid var(--border);color:var(--text);background:var(--surface);border-radius:var(--radius-sm)}
+.sales-balance strong {margin-inline-start:6px}
+.sales-error {border-color:#d94e54}
+.sales-editor {padding-top:12px;border-top:1px solid var(--border)}
+@media(max-width:620px) {
+  .sales-grid,.sales-grant {grid-template-columns:1fr}
+  .sales-card {padding:13px}
+  .sales-row {align-items:flex-start;flex-direction:column}
+}

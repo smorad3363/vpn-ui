@@ -1,0 +1,56 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+
+	"github.com/mhsanaei/3x-ui/v2/web/service"
+)
+
+func recoveryCLI(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: recovery key | recovery restore --bundle FILE --identity FILE [--apply]")
+	}
+	switch args[0] {
+	case "key":
+		public, private, err := service.RecoveryGenerateKeys()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("# Recovery public key: %s\n%s\n", public, private)
+		return nil
+	case "restore":
+		flags := flag.NewFlagSet("recovery restore", flag.ContinueOnError)
+		path := flags.String("bundle", "", "complete .age bundle or .parts.json manifest")
+		key := flags.String("identity", "", "offline recovery private key file")
+		root := flags.String("root", "/", "destination filesystem root")
+		apply := flags.Bool("apply", false, "restore verified files to a clean destination")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *path == "" || *key == "" {
+			return errors.New("bundle and identity files are required")
+		}
+		identity, err := service.RecoveryIdentity(*key)
+		if err != nil {
+			return err
+		}
+		input, err := service.OpenRecoveryInput(*path)
+		if err != nil {
+			return err
+		}
+		defer input.Close()
+		manifest, err := service.RestoreRecovery(input, identity, *root, *apply)
+		if err != nil {
+			return err
+		}
+		encoder := json.NewEncoder(os.Stdout)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(manifest)
+	default:
+		return errors.New("unknown recovery command")
+	}
+}

@@ -918,7 +918,7 @@ func (s *Ikev2Service) GenerateSelfSignedCert(serverAddr string) (string, string
 	}
 	cn := host
 	if cn == "" {
-		cn = "stargate-ui IKEv2 Server"
+		cn = "IKEv2 Server"
 	}
 
 	caKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -927,7 +927,7 @@ func (s *Ikev2Service) GenerateSelfSignedCert(serverAddr string) (string, string
 	}
 	caTmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(time.Now().UnixNano()),
-		Subject:               pkix.Name{Organization: []string{"stargate-ui"}, CommonName: "stargate-ui IKEv2 CA"},
+		Subject:               pkix.Name{Organization: []string{"Network Services"}, CommonName: "IKEv2 CA"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
@@ -949,7 +949,7 @@ func (s *Ikev2Service) GenerateSelfSignedCert(serverAddr string) (string, string
 	}
 	leafTmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(time.Now().UnixNano() + 1),
-		Subject:               pkix.Name{Organization: []string{"stargate-ui"}, CommonName: cn},
+		Subject:               pkix.Name{Organization: []string{"Network Services"}, CommonName: cn},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,

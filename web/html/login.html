@@ -280,8 +280,7 @@ body { background:var(--bg); }
 
         <div class="lgt-head">
           <div class="lgt-brand-wrap">
-            {{ if .login_logo_url }}<img class="lgt-logo" src="{{ .login_logo_url }}" alt="">{{ end }}
-            <span class="lgt-brand">{{ .panel_brand_name }}</span>
+            <span class="lgt-brand">{{ i18n "pages.login.title" }}</span>
           </div>
           <div class="lgt-pop-wrap">
             <button type="button" class="lgt-gear" ref="gear" @click.stop="settingsOpen = !settingsOpen"
@@ -314,8 +313,8 @@ body { background:var(--bg); }
 
           <div class="lgt-greet">
             <p class="lgt-eyebrow">{{ i18n "pages.login.hello" }}</p>
-            <h1 class="lgt-title">{{ .login_title }}</h1>
-            <p class="lgt-subtitle">{{ .login_subtitle }}</p>
+            <h1 class="lgt-title">{{ i18n "pages.login.title" }}</h1>
+            <p class="lgt-subtitle"></p>
           </div>
 
           {{/*

@@ -2,6 +2,7 @@ package sub
 
 import (
 	"fmt"
+	"github.com/mhsanaei/3x-ui/v2/web/service"
 	"strconv"
 	"strings"
 
@@ -123,7 +124,7 @@ func (s *SubService) inboundConfigFiles(inbound *model.Inbound, email, host stri
 			// GenerateClientConfig refuses a transport the admin switched off (and an
 			// inbound with no certificates), which is exactly the filter wanted here:
 			// only offer profiles that would actually connect.
-			content, err := s.openvpnService.GenerateClientConfig(inbound, proto, host)
+			content, err := s.openvpnService.GenerateClientConfigForAccount(inbound, proto, host, email)
 			if err != nil {
 				continue
 			}
@@ -301,4 +302,22 @@ func slugForFilename(s string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// RenderSalesConfig reuses the same profile renderers for authenticated exports
+// even on panels where the separate subscription listener is switched off.
+func RenderSalesConfig(subId, host string) ([]service.ConfigExport, error) {
+	subscriptions := NewSubService(false, "")
+	links, _, _, err := subscriptions.GetSubs(subId, host)
+	if err != nil {
+		return nil, err
+	}
+	var files []service.ConfigExport
+	for _, config := range subscriptions.ConfigFiles(subId, host) {
+		files = append(files, service.ConfigExport{Name: config.Filename, Content: config.Content})
+	}
+	if len(links) != 0 {
+		files = append(files, service.ConfigExport{Name: "connection-links.txt", Content: strings.Join(links, "\n") + "\n"})
+	}
+	return files, nil
 }

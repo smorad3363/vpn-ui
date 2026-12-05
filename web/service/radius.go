@@ -890,13 +890,13 @@ func (s *RadiusService) lookupEmail(protocol string, username string) string {
 //   - OpenConnect: skipped here entirely; ocserv sessions have no ppp interface and
 //     their disable/eviction goes through occtl (OcservService.KillClient /
 //     killOcservByIP).
-func (s *RadiusService) KillSessionsByEmail(emails map[string]bool) {
+func (s *RadiusService) KillSessionsByEmail(protocol string, emails map[string]bool) {
 	s.mu.Lock()
 	var toKill []string
 	var sstpKill []string
 	var ikev2Kill []string
 	for _, sess := range s.sessions {
-		if sess.protocol == "openconnect" {
+		if sess.protocol != protocol {
 			continue
 		}
 		if emails[sess.email] {

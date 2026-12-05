@@ -407,6 +407,15 @@ func (s *AdminService) CanAccessAllInbounds(ids []int, userId int) (bool, error)
 // enforcing something the payload producer never scoped for.
 func (s *AdminService) CanAccessClientEmail(email string, userId int) (bool, error) {
 	db := database.GetDB()
+	var sold model.SoldService
+	err := db.Table("sold_services").Joins("JOIN accounts ON accounts.id = sold_services.account_id").
+		Where("LOWER(TRIM(accounts.email)) = ?", accountKey(email)).Take(&sold).Error
+	if err == nil {
+		return sold.UserId == userId, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, err
+	}
 	ids, err := servingInboundIds(db, email)
 	if err != nil {
 		return false, err

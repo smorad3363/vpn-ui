@@ -1,0 +1,257 @@
+{{ template "page/head_start" . }}
+<link rel="stylesheet" href="{{ .base_path }}assets/css/sales.css?{{ .asset_ver }}">
+{{ template "page/head_end" . }}
+{{ template "page/body_start" . }}
+{{ template "page/shell_start" . }}
+<section class="sales-layout" id="sales-controls" :aria-busy="busy">
+  <p v-if="message" class="sales-message" :class="{ 'sales-error': failed }" role="status">[[ message ]]</p>
+  {{ if .root }}
+  <nav class="sales-actions" aria-label='{{ i18n "sales.title" }}'>
+    <button class="ant-btn" @click="view = 'operators'">{{ i18n "sales.operators" }}</button>
+    <button class="ant-btn" @click="loadEvents('events')">{{ i18n "sales.events" }}</button>
+    <button class="ant-btn" @click="loadEvents('requests')">{{ i18n "sales.requests" }}</button>
+    <button class="ant-btn" @click="loadRecovery">{{ i18n "sales.recovery" }}</button>
+  </nav>
+
+  <template v-if="view === 'operators'">
+    <article class="sales-card">
+      <div class="sales-actions">
+        <h2>{{ i18n "sales.operators" }}</h2>
+        <button class="ant-btn ant-btn-primary" :disabled="busy" @click="editProfile(0)">{{ i18n "sales.newReseller" }}</button>
+      </div>
+      <div class="sales-row" v-for="user in operators" :key="user.id" :id="'operator-' + user.id">
+        <strong>[[ user.username ]] <small v-if="user.nickname">[[ user.nickname ]]</small></strong>
+        <span>[[ user.isReseller ? modeLabel(policyFor(user.id).mode) : labels.admin ]] · [[ user.enable ? labels.active : labels.paused ]]</span>
+        <div class="sales-actions">
+          <button v-if="user.isReseller" class="ant-btn" @click="editProfile(user.id)">{{ i18n "edit" }}</button>
+          <button class="ant-btn" @click="openFreeze(user)">[[ frozen[user.id] ? labels.unfreeze : labels.freeze ]]</button>
+        </div>
+      </div>
+    </article>
+    <article v-if="freezeForm" class="sales-card">
+      <h2>[[ freezeForm.username ]]</h2>
+      <p>[[ labels.affected ]] [[ freezeForm.count ]]</p>
+      <form class="sales-grid" @submit.prevent="submitFreeze">
+        <label v-if="freezeForm.freeze"><input v-model="freezeForm.services" type="checkbox"> {{ i18n "sales.withServices" }}</label>
+        <label v-if="freezeForm.freeze && freezeForm.services">
+          {{ i18n "sales.clock" }}
+          <select v-model="freezeForm.preserveTime">
+            <option :value="false">{{ i18n "sales.continueTime" }}</option>
+            <option :value="true">{{ i18n "sales.preserveTime" }}</option>
+          </select>
+        </label>
+        <label>{{ i18n "sales.reason" }}<input v-model.trim="freezeForm.reason" maxlength="240"></label>
+        <div class="sales-actions">
+          <button class="ant-btn ant-btn-primary" :disabled="busy">{{ i18n "confirm" }}</button>
+          <button type="button" class="ant-btn" @click="freezeForm = null">{{ i18n "cancel" }}</button>
+        </div>
+      </form>
+    </article>
+    <article v-if="profile" class="sales-card">
+      <h2>[[ profile.userId ? profile.username : labels.newReseller ]]</h2>
+      <form class="sales-grid" @submit.prevent="saveProfile">
+        <label>{{ i18n "pages.admins.username" }}<input v-model.trim="profile.username" required autocomplete="off"></label>
+        <label>{{ i18n "password" }}<input v-model="profile.password" :required="!profile.userId" type="password" autocomplete="new-password"></label>
+        <label>{{ i18n "pages.admins.nickname" }}<input v-model.trim="profile.nickname"></label>
+        <label>{{ i18n "sales.telegramId" }}<input v-model.number="profile.telegramId" type="number" min="0"></label>
+        <label>{{ i18n "sales.mode" }}
+          <select v-model="profile.mode">
+            <option v-for="mode in modes" :value="mode" :key="mode">[[ modeLabel(mode) ]]</option>
+          </select>
+        </label>
+        <label><input v-model="profile.enable" type="checkbox"> {{ i18n "enabled" }}</label>
+        <fieldset class="sales-wide">
+          <legend>{{ i18n "sales.terms" }}</legend>
+          <label class="sales-inline" v-for="month in [1, 2, 3]" :key="month">
+            <input v-model="profile.terms" type="checkbox" :value="month"> [[ 30 * month ]] {{ i18n "sales.days" }}
+          </label>
+        </fieldset>
+        <fieldset class="sales-wide" v-for="(products, protocol) in byProtocol(profileProducts)" :key="protocol">
+          <legend>[[ protocol ]]</legend>
+          <div class="sales-grant" v-for="product in products" :key="product.inboundId">
+            <label>
+              <input v-model="profile.inbounds" type="checkbox" :value="product.inboundId">
+              [[ product.remark ]] · [[ deviceLabel(product) ]]
+            </label>
+            <label v-if="profile.inbounds.includes(product.inboundId)">
+              {{ i18n "sales.domain" }}<input v-model.trim="profile.hosts[product.inboundId]" placeholder="vpn.example.com" dir="ltr">
+              <small>[[ profile.hosts[product.inboundId] || labels.inboundDefault ]] · [[ product.port ]]</small>
+            </label>
+          </div>
+        </fieldset>
+        <label v-for="unit in initialUnits" :key="unit">
+          [[ labels.credit ]] · [[ unitName(unit) ]]
+          <input v-model.number="profile.initial[unit]" type="number" min="0" step="1">
+        </label>
+        <label>{{ i18n "sales.reason" }}<input v-model.trim="profile.reason" maxlength="240"></label>
+        <div class="sales-actions sales-wide">
+          <button class="ant-btn ant-btn-primary" :disabled="busy">{{ i18n "save" }}</button>
+          <button type="button" class="ant-btn" @click="profile = null">{{ i18n "cancel" }}</button>
+        </div>
+      </form>
+    </article>
+    <article v-if="profile && profile.userId && wallets.length" class="sales-card">
+      <h2>{{ i18n "sales.credit" }}</h2>
+      <form class="sales-grid" @submit.prevent="adjustCredit">
+        <label>{{ i18n "sales.wallet" }}
+          <select v-model="credit.unit" required>
+            <option v-for="wallet in wallets" :key="wallet.unit" :value="wallet.unit">
+              [[ unitName(wallet.unit) ]] · [[ money(wallet.balance, wallet.unit) ]]
+            </option>
+          </select>
+        </label>
+        <label>{{ i18n "sales.adjustment" }}<input type="number" v-model.number="credit.amount" required step="1"></label>
+        <label>{{ i18n "sales.reason" }}<input v-model.trim="credit.reason" required maxlength="240"></label>
+        <div class="sales-actions"><button class="ant-btn ant-btn-primary" :disabled="busy">{{ i18n "save" }}</button></div>
+      </form>
+    </article>
+  </template>
+
+  <article v-else-if="view === 'events' || view === 'requests'" class="sales-card">
+    <h2>[[ view === 'events' ? labels.events : labels.requests ]]</h2>
+    <form class="sales-grid" @submit.prevent="loadEvents(view)">
+      <label>{{ i18n "sales.actorId" }}<input v-model.number="filters.actor_id" type="number" min="1"></label>
+      <label v-if="view === 'events'">{{ i18n "sales.operatorId" }}<input v-model.number="filters.user_id" type="number" min="1"></label>
+      <label v-if="view === 'events'">{{ i18n "sales.accountId" }}<input v-model.number="filters.account_id" type="number" min="1"></label>
+      <label v-if="view === 'events'">{{ i18n "sales.action" }}<input v-model.trim="filters.action"></label>
+      <label v-if="view === 'events'">{{ i18n "sales.wallet" }}<input v-model.trim="filters.unit"></label>
+      <label v-if="view === 'requests'">{{ i18n "sales.route" }}<input v-model.trim="filters.route" dir="ltr"></label>
+      <label v-if="view === 'requests'">HTTP<input v-model.number="filters.http" type="number" min="100" max="599"></label>
+      <label>{{ i18n "sales.since" }}<input v-model="filters.date" type="date"></label>
+      <div class="sales-actions"><button class="ant-btn" :disabled="busy">{{ i18n "search" }}</button></div>
+    </form>
+    <div v-if="emptyEvents" class="sales-row">{{ i18n "noData" }}</div>
+    <div v-for="row in events" :key="row.id" class="sales-row">
+      <time>[[ date(row.at) ]]</time>
+      <span v-if="view === 'events'">[[ row.action ]] · [[ row.actorId ]] → [[ row.userId ]] · # [[ row.accountId ]]</span>
+      <span v-if="view === 'events'">[[ money(row.before, row.unit) ]] → [[ money(row.after, row.unit) ]] [[ row.detail ]]</span>
+      <span v-if="view === 'requests'" dir="ltr">[[ row.method ]] [[ row.route ]] · [[ row.ip ]] · [[ row.http ]]</span>
+      <span v-if="view === 'requests'">[[ labels.actorId ]] [[ row.actor || '—' ]] · [[ row.success == null ? '—' : row.success ]]</span>
+    </div>
+  </article>
+  <article v-else-if="view === 'recovery'" class="sales-card">
+    <h2>{{ i18n "sales.recovery" }}</h2>
+    <form v-if="recovery" class="sales-grid" @submit.prevent="saveRecovery">
+      <label class="sales-wide">{{ i18n "sales.recoveryPublic" }}<input v-model.trim="recovery.settings.recipient" dir="ltr"></label>
+      <label>{{ i18n "sales.backupChat" }}<input v-model.number="recovery.settings.chatId" type="number" min="0"></label>
+      <label>{{ i18n "sales.hours" }}<input v-model.number="recovery.settings.hours" type="number" min="1" max="168" required></label>
+      <label>{{ i18n "sales.diskLimit" }}<input v-model.number="recovery.settings.limitMiB" type="number" min="256" max="16384" required></label>
+      <div class="sales-actions sales-wide">
+        <button class="ant-btn ant-btn-primary" :disabled="busy">{{ i18n "save" }}</button>
+        <button type="button" class="ant-btn" @click="runRecovery(true)" :disabled="busy">{{ i18n "sales.backupNow" }}</button>
+        <button type="button" class="ant-btn" @click="runRecovery(false)" :disabled="busy">{{ i18n "sales.retry" }}</button>
+        <button type="button" class="ant-btn" @click="loadRecovery">{{ i18n "sales.refresh" }}</button>
+      </div>
+    </form>
+    <div class="sales-row" v-for="bundle in (recovery && recovery.bundles) || []" :key="bundle.id">
+      <div><strong>[[ date(bundle.created) ]]</strong><small>[[ bundle.id ]]</small></div>
+      <span>[[ labels.delivered ]] [[ bundle.delivered.startsWith('0001') ? labels.pending : date(bundle.delivered) ]] · [[ bundle.parts.filter(p => p.sent).length ]] / [[ bundle.parts.length ]]</span>
+      <a class="ant-btn" :href="api + '/recovery/download/' + bundle.id">{{ i18n "download" }}</a>
+    </div>
+  </article>
+  {{ else }}
+  <article class="sales-card">
+    <h2>{{ i18n "sales.wallet" }}</h2>
+    <div class="sales-actions">
+      <span v-for="wallet in wallets" :key="wallet.unit" class="sales-balance">
+        [[ unitName(wallet.unit) ]] <strong>[[ money(wallet.balance, wallet.unit) ]]</strong>
+      </span>
+    </div>
+  </article>
+  <article v-if="policy.mode" class="sales-card">
+    <h2>{{ i18n "sales.create" }}</h2>
+    <form class="sales-grid" @input="quote = null" @submit.prevent="getQuote">
+      <label>{{ i18n "sales.account" }}<input v-model.trim="order.email" dir="ltr" required maxlength="63"></label>
+      <label>{{ i18n "sales.terms" }}
+        <select v-model.number="order.months" required>
+          <option v-for="month in months(policy.terms)" :key="month" :value="month">[[ 30 * month ]] {{ i18n "sales.days" }}</option>
+        </select>
+      </label>
+      <fieldset class="sales-wide" v-for="(group, protocol) in byProtocol(products)" :key="protocol">
+        <legend>[[ protocol ]]</legend>
+        <label class="sales-inline" v-for="product in group" :key="product.inboundId">
+          <input v-if="policy.mode === 'accounts'" type="radio" name="inbound" :value="product.inboundId" v-model="order.single"
+            :disabled="!product.deviceLimit">
+          <input v-else type="checkbox" v-model="order.inbounds" :value="product.inboundId">
+          [[ product.remark ]] · [[ deviceLabel(product) ]]
+        </label>
+        <label v-if="policy.mode === 'allocated' && group.some(p => order.inbounds.includes(p.inboundId))">
+          {{ i18n "sales.volume" }}<input type="number" v-model.number="order.allocated[protocol]" required min="1" step="1">
+        </label>
+      </fieldset>
+      <div class="sales-actions sales-wide">
+        <button class="ant-btn" :disabled="busy">{{ i18n "sales.preview" }}</button>
+        <button v-if="quote" type="button" class="ant-btn ant-btn-primary" :disabled="busy" @click="createSale">{{ i18n "sales.create" }}</button>
+      </div>
+      <div class="sales-wide" v-if="quote" role="status">
+        [[ labels.charge ]] [[ money(quote.charge, quote.unit) ]] ·
+        [[ labels.remaining ]] [[ money(quote.balance, quote.unit) ]] ·
+        [[ labels.expiry ]] [[ date(quote.expiry) ]]
+      </div>
+    </form>
+  </article>
+  {{ end }}
+
+  <article class="sales-card" v-if="(!root || view === 'operators' && profile && profile.userId) && accounts.length">
+    <h2>{{ i18n "sales.title" }}</h2>
+    <div v-for="item in accounts" :key="item.account.accountId" class="sales-row">
+      <div><strong>[[ item.account.email ]]</strong><small>[[ labels[item.account.status] || item.account.status ]] · [[ modeLabel(item.account.mode) ]]</small></div>
+      <div>
+        <span>[[ labels.expiry ]] [[ date(item.account.expiry) ]]</span>
+        <small v-if="item.account.remaining">[[ labels.remaining ]] [[ Math.ceil(item.account.remaining / 3600000) ]] h</small>
+        <small v-for="share in item.account.shares || []" :key="share.protocol">[[ share.protocol ]] [[ money(share.used, 'bytes') ]] / [[ money(share.paid, 'bytes') ]]</small>
+      </div>
+      <div class="sales-actions">
+        <a v-if="item.account.status === 'active'" class="ant-btn" :href="api+'/config/'+item.account.accountId">{{ i18n "sales.config" }}</a>
+        <a v-if="item.subscription" class="ant-btn" :href="item.subscription" target="_blank" rel="noopener noreferrer">{{ i18n "sales.subscription" }}</a>
+        <button v-if="!root && actionable(item)" class="ant-btn" @click="openAction(item, 'renew')">{{ i18n "sales.renew" }}</button>
+        <button v-if="!root && actionable(item) && item.account.mode === 'allocated'" class="ant-btn" @click="openAction(item, 'add-volume')">{{ i18n "sales.volume" }}</button>
+        <button v-if="root && actionable(item)" class="ant-btn" @click="openAction(item, 'freeze')">{{ i18n "sales.freeze" }}</button>
+        <button v-if="root && item.account.status === 'paused'" class="ant-btn" @click="openAction(item, 'unfreeze')">{{ i18n "sales.unfreeze" }}</button>
+        <button v-if="actionable(item) && (root || item.account.mode === 'metered')" class="ant-btn ant-btn-danger" @click="openAction(item, 'delete')">{{ i18n "delete" }}</button>
+      </div>
+    </div>
+    <form v-if="action" class="sales-grid sales-editor" @submit.prevent="submitAction">
+      <strong class="sales-wide">[[ labels[action.action] || action.action ]] · [[ action.email ]]</strong>
+      <label v-if="action.action === 'renew'">{{ i18n "sales.terms" }}
+        <select v-model.number="action.months"><option v-for="month in months(policy.terms)" :value="month" :key="month">[[ month * 30 ]] {{ i18n "sales.days" }}</option></select>
+      </label>
+      <template v-if="action.action === 'add-volume' || action.action === 'renew' && action.mode === 'allocated'">
+        <label v-for="share in action.shares" :key="share.protocol">
+          [[ share.protocol ]] · {{ i18n "sales.volume" }}<input v-model.number="action.allocated[share.protocol]" type="number" min="0">
+        </label>
+      </template>
+      <label v-if="action.action === 'freeze'"><input v-model="action.preserveTime" type="checkbox"> {{ i18n "sales.preserveTime" }}</label>
+      <label>{{ i18n "sales.reason" }}<input v-model.trim="action.reason" maxlength="240"></label>
+      <div class="sales-actions">
+        <button class="ant-btn ant-btn-primary" :disabled="busy">{{ i18n "confirm" }}</button>
+        <button type="button" class="ant-btn" @click="action = null">{{ i18n "cancel" }}</button>
+      </div>
+    </form>
+  </article>
+</section>
+{{ template "page/shell_end" . }}
+{{ template "page/body_scripts" . }}
+{{ template "component/aSidebar" . }}
+{{ template "component/aThemeSwitch" . }}
+<script src="{{ .base_path }}assets/js/sales.js?{{ .asset_ver }}"></script>
+<script>
+  initSales({
+    root: {{ if .root }}true{{ else }}false{{ end }},
+    labels: {
+      title: '{{ i18n "sales.title" }}', admin: '{{ i18n "sales.admin" }}', active: '{{ i18n "enabled" }}',
+      paused: '{{ i18n "sales.paused" }}', preparing: '{{ i18n "sales.preparing" }}', settling: '{{ i18n "sales.settling" }}',
+      expired: '{{ i18n "sales.expired" }}', complete: '{{ i18n "sales.complete" }}', failed: '{{ i18n "sales.failed" }}',
+      pending: '{{ i18n "sales.preparing" }}', legacy: '{{ i18n "sales.legacy" }}', allocated: '{{ i18n "sales.allocated" }}',
+      metered: '{{ i18n "sales.metered" }}', accounts: '{{ i18n "sales.accounts" }}', newReseller: '{{ i18n "sales.newReseller" }}',
+      gb: '{{ i18n "sales.gb" }}', credit: '{{ i18n "sales.credit" }}', freeze: '{{ i18n "sales.freeze" }}',
+      unfreeze: '{{ i18n "sales.unfreeze" }}', renew: '{{ i18n "sales.renew" }}', delete: '{{ i18n "delete" }}',
+      affected: '{{ i18n "sales.affected" }}', inboundDefault: '{{ i18n "sales.inboundDefault" }}',
+      charge: '{{ i18n "sales.charge" }}', remaining: '{{ i18n "sales.remaining" }}', expiry: '{{ i18n "sales.expiry" }}',
+      actorId: '{{ i18n "sales.actorId" }}', events: '{{ i18n "sales.events" }}', requests: '{{ i18n "sales.requests" }}',
+      delivered: '{{ i18n "sales.delivered" }}', device: '{{ i18n "sales.device" }}',
+      ip: '{{ i18n "sales.ip" }}', session: '{{ i18n "sales.session" }}', inherited: '{{ i18n "sales.inherited" }}'
+    }
+  });
+</script>
+{{ template "page/body_end" . }}

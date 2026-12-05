@@ -698,13 +698,13 @@ func (s *SstpService) GenerateSelfSignedCert(serverAddr string) (string, string,
 	}
 	cn := host
 	if cn == "" {
-		cn = "stargate-ui SSTP Server"
+		cn = "SSTP Server"
 	}
 
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
 		Subject: pkix.Name{
-			Organization: []string{"stargate-ui"},
+			Organization: []string{"Network Services"},
 			CommonName:   cn,
 		},
 		NotBefore:             time.Now(),

@@ -550,6 +550,15 @@ func applyToSettings(data *model.Inbound, profile *model.ResellerProfile, q Char
 // Returns an inactive ticket for an admin or super admin: they have no balance,
 // so there is nothing to price and nothing to roll back.
 func (s *ResellerService) PrepareClientCreate(user *model.User, data *model.Inbound) (ChargeTicket, error) {
+	if user != nil && user.IsReseller {
+		managed, err := activeSalesPolicy(database.GetDB(), user.Id)
+		if err != nil {
+			return ChargeTicket{}, err
+		}
+		if managed {
+			return ChargeTicket{}, ErrManagedService
+		}
+	}
 	if user == nil || !user.IsReseller {
 		return ChargeTicket{}, nil
 	}
@@ -1315,6 +1324,13 @@ func (s *ResellerService) manageable(caller *model.User, id int) (*model.User, *
 // UpdateReseller edits a reseller. An empty password leaves the existing one
 // alone. AllowanceGB is ignored here; see Recharge.
 func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec ResellerSpec) error {
+	managed, err := activeSalesPolicy(database.GetDB(), id)
+	if err != nil {
+		return err
+	}
+	if managed {
+		return ErrManagedService
+	}
 	user, _, err := s.manageable(caller, id)
 	if err != nil {
 		return err
@@ -1379,6 +1395,13 @@ func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec Resell
 // Recharge moves a reseller's allowance. Positive tops them up; negative takes
 // back, clamped so an allowance never goes below zero.
 func (s *ResellerService) Recharge(caller *model.User, id int, deltaBytes int64) error {
+	managed, err := activeSalesPolicy(database.GetDB(), id)
+	if err != nil {
+		return err
+	}
+	if managed {
+		return ErrManagedService
+	}
 	_, profile, err := s.manageable(caller, id)
 	if err != nil {
 		return err
@@ -1418,6 +1441,13 @@ type DeleteResult struct {
 // failure leaves "some accounts gone, reseller still owns the rest" (retryable)
 // rather than a deleted reseller with live accounts nobody bills.
 func (s *ResellerService) DeleteReseller(caller *model.User, id int, mode string) (DeleteResult, error) {
+	managed, err := activeSalesPolicy(database.GetDB(), id)
+	if err != nil {
+		return DeleteResult{}, err
+	}
+	if managed {
+		return DeleteResult{}, ErrManagedService
+	}
 	user, _, err := s.manageable(caller, id)
 	if err != nil {
 		return DeleteResult{}, err

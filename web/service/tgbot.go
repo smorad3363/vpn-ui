@@ -802,7 +802,7 @@ func (t *Tgbot) answerCommand(message *telego.Message, chatId int64, isAdmin boo
 	if !isAdmin {
 		if _, _, err := t.resellerService.ProfileForTelegram(message.From.ID); err == nil {
 			onlyMessage = true
-			if t.answerResellerCommand(chatId, message.From.ID, command, commandArgs) {
+			if t.answerResellerCommand(chatId, message.From.ID, message.MessageID, command, commandArgs) {
 				return
 			}
 		}
@@ -893,10 +893,13 @@ func (t *Tgbot) answerCommand(message *telego.Message, chatId int64, isAdmin boo
 //	/reseller
 //
 // All mutations go through ResellerService's pricing/ownership ledger first.
-func (t *Tgbot) answerResellerCommand(chatID, tgID int64, command string, args []string) bool {
+func (t *Tgbot) answerResellerCommand(chatID, tgID int64, messageId int, command string, args []string) bool {
 	profile, user, err := t.resellerService.ProfileForTelegram(tgID)
 	if err != nil {
 		return false
+	}
+	if UsesSalesPolicy(user.Id) {
+		return t.answerManagedSales(chatID, user, messageId, command, args)
 	}
 	switch command {
 	case "start", "reseller":
@@ -1005,6 +1008,10 @@ func (t *Tgbot) handleResellerCallback(q *telego.CallbackQuery) bool {
 		return false
 	}
 	chatID := q.Message.GetChat().ID
+	if UsesSalesPolicy(user.Id) {
+		t.sendCallbackAnswerTgBot(q.ID, "Use /reseller")
+		return t.answerManagedSales(chatID, user, 0, "reseller", nil)
+	}
 	data := q.Data
 	if data == "rs:menu" || data == "rs:balance" {
 		t.sendCallbackAnswerTgBot(q.ID, "Updated")
@@ -1211,6 +1218,9 @@ func (t *Tgbot) sendResellerClientsKeyboard(chatID int64, userID int, renew bool
 func (t *Tgbot) handleResellerText(message *telego.Message) bool {
 	_, user, err := t.resellerService.ProfileForTelegram(message.From.ID)
 	if err != nil || user == nil || !user.Enable {
+		return false
+	}
+	if UsesSalesPolicy(user.Id) {
 		return false
 	}
 	v, ok := resellerFlows.Load(message.Chat.ID)
@@ -4092,7 +4102,7 @@ func (t *Tgbot) prepareServerUsageInfo() string {
 }
 
 // UserLoginNotify sends a notification about user login attempts to admins.
-func (t *Tgbot) UserLoginNotify(username string, password string, ip string, time string, status LoginStatus) {
+func (t *Tgbot) UserLoginNotify(username string, ip string, time string, status LoginStatus) {
 	if !t.IsRunning() {
 		return
 	}
@@ -4115,7 +4125,6 @@ func (t *Tgbot) UserLoginNotify(username string, password string, ip string, tim
 	case LoginFail:
 		msg += t.I18nBot("tgbot.messages.loginFailed")
 		msg += t.I18nBot("tgbot.messages.hostname", "Hostname=="+hostname)
-		msg += t.I18nBot("tgbot.messages.password", "Password=="+password)
 	}
 	msg += t.I18nBot("tgbot.messages.username", "Username=="+username)
 	msg += t.I18nBot("tgbot.messages.ip", "IP=="+ip)

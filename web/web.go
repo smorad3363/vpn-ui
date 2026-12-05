@@ -198,6 +198,16 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	}
 
 	engine := gin.Default()
+	var trustedProxies []string
+	if configured := strings.TrimSpace(os.Getenv("VPNUI_TRUSTED_PROXIES")); configured != "" {
+		for _, address := range strings.Split(configured, ",") {
+			trustedProxies = append(trustedProxies, strings.TrimSpace(address))
+		}
+	}
+	if err := engine.SetTrustedProxies(trustedProxies); err != nil {
+		return nil, fmt.Errorf("invalid VPNUI_TRUSTED_PROXIES: %w", err)
+	}
+	engine.Use(controller.AuditRequests())
 
 	webDomain, err := s.settingService.GetWebDomain()
 	if err != nil {
@@ -434,6 +444,7 @@ func (s *Server) startTask() {
 		time.Sleep(time.Second * 5)
 		// Statistics every 10 seconds, start the delay for 5 seconds for the first time, and staggered with the time to restart xray
 		s.cron.AddJob("@every 10s", job.NewXrayTrafficJob(&s.radiusService))
+		s.cron.AddFunc("@every 5s", func() { s.api.ApplySalesRuntime(&s.radiusService) })
 	}()
 
 	// Clean stale RADIUS sessions every 60 seconds
@@ -444,7 +455,9 @@ func (s *Server) startTask() {
 	// check client ips from log file every 10 sec
 	s.cron.AddJob("@every 10s", job.NewCheckClientIpJob())
 
-	// check client ips from log file every day
+	// Full backup and log delivery have an independent scheduler.
+	s.cron.AddFunc("@every 5m", func() { service.RunPortableRecovery(false) })
+	// Clean Xray client IP logs daily.
 	s.cron.AddJob("@daily", job.NewClearLogsJob())
 
 	// Inbound traffic reset jobs
@@ -555,7 +568,9 @@ func (s *Server) startTask() {
 	// WhatsApp expiry reminders use Meta-approved templates for business-initiated messages.
 	if enabled, err := s.settingService.GetAllSetting(); err == nil && enabled != nil && enabled.WaEnable {
 		runtime := enabled.WaExpiryReminderRuntime
-		if strings.TrimSpace(runtime) == "" { runtime = "@every 10m" }
+		if strings.TrimSpace(runtime) == "" {
+			runtime = "@every 10m"
+		}
 		if _, err := s.cron.AddJob(runtime, job.NewWhatsAppExpiryReminderJob()); err != nil {
 			logger.Warningf("Add WhatsAppExpiryReminderJob: failed to schedule runtime %q: %v", runtime, err)
 		}

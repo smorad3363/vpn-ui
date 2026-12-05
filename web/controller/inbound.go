@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -157,15 +158,18 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 }
 
 // onL2tpChanged regenerates L2TP configs and restarts services when an L2TP inbound is modified.
-func (a *InboundController) onL2tpChanged()       { a.l2tpChanged(false) }
-func (a *InboundController) onL2tpClientChanged() { a.l2tpChanged(true) }
-func (a *InboundController) l2tpChanged(clientOnly bool) {
+func (a *InboundController) onL2tpChanged()             { a.l2tpChanged(false) }
+func (a *InboundController) onL2tpClientChanged() error { return a.l2tpChanged(true) }
+func (a *InboundController) l2tpChanged(clientOnly bool) error {
+	var failures error
 	expanded := service.AutoExpandVpnRanges("l2tp")
 	if err := a.l2tpService.GenerateAllConfigs(); err != nil {
 		logger.Warning("L2TP: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if err := a.l2tpService.SetupAllTproxy(); err != nil {
 		logger.Warning("L2TP: TPROXY setup failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	// A client-only change (add/edit a client, reset traffic) needs no daemon
 	// restart: the in-binary RADIUS reads clients live from the DB and no per-client
@@ -174,6 +178,7 @@ func (a *InboundController) l2tpChanged(clientOnly bool) {
 	if !clientOnly || expanded {
 		if err := a.l2tpService.RestartServices(); err != nil {
 			logger.Warning("L2TP: service restart failed:", err)
+			failures = errors.Join(failures, err)
 		}
 		// Drop cached per-device IP assignments so a changed User Limit / range /
 		// strategy takes effect on reconnect. Skipped on client-only changes so the
@@ -182,44 +187,53 @@ func (a *InboundController) l2tpChanged(clientOnly bool) {
 	}
 	a.l2tpService.KillDisabledSessions()
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onPptpChanged regenerates PPTP configs and restarts services when a PPTP inbound is modified.
-func (a *InboundController) onPptpChanged()       { a.pptpChanged(false) }
-func (a *InboundController) onPptpClientChanged() { a.pptpChanged(true) }
-func (a *InboundController) pptpChanged(clientOnly bool) {
+func (a *InboundController) onPptpChanged()             { a.pptpChanged(false) }
+func (a *InboundController) onPptpClientChanged() error { return a.pptpChanged(true) }
+func (a *InboundController) pptpChanged(clientOnly bool) error {
+	var failures error
 	expanded := service.AutoExpandVpnRanges("pptp")
 	if err := a.pptpService.GenerateAllConfigs(); err != nil {
 		logger.Warning("PPTP: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if err := a.pptpService.SetupAllTproxy(); err != nil {
 		logger.Warning("PPTP: TPROXY setup failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	// Client-only changes don't restart pptpd (auth is live via RADIUS) — see
 	// l2tpChanged. Restart for inbound-level changes or a pool expansion.
 	if !clientOnly || expanded {
 		if err := a.pptpService.RestartServices(); err != nil {
 			logger.Warning("PPTP: service restart failed:", err)
+			failures = errors.Join(failures, err)
 		}
 		service.ResetAllocations("pptp")
 	}
 	a.pptpService.KillDisabledSessions()
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onOpenVpnChanged regenerates OpenVPN configs and restarts services when an OpenVPN inbound is modified.
-func (a *InboundController) onOpenVpnChanged()       { a.openVpnChanged(false) }
-func (a *InboundController) onOpenVpnClientChanged() { a.openVpnChanged(true) }
-func (a *InboundController) openVpnChanged(clientOnly bool) {
+func (a *InboundController) onOpenVpnChanged()             { a.openVpnChanged(false) }
+func (a *InboundController) onOpenVpnClientChanged() error { return a.openVpnChanged(true) }
+func (a *InboundController) openVpnChanged(clientOnly bool) error {
+	var failures error
 	expanded := service.AutoExpandVpnRanges("openvpn")
 	// Keep live per-device leases on a client-only change (unless the pool expanded,
 	// which needs a full regenerate + restart) so connected devices keep their IPs.
 	preserveLeases := clientOnly && !expanded
 	if err := a.openvpnService.GenerateAllConfigs(preserveLeases); err != nil {
 		logger.Warning("OpenVPN: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if err := a.openvpnService.SetupRouting(); err != nil {
 		logger.Warning("OpenVPN: routing setup failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	// Adding/editing a client writes its client-config-dir block file without a
 	// restart; the running server reads it on the client's next connect. Restart only
@@ -227,79 +241,95 @@ func (a *InboundController) openVpnChanged(clientOnly bool) {
 	if !clientOnly || expanded {
 		if err := a.openvpnService.RestartServices(); err != nil {
 			logger.Warning("OpenVPN: service restart failed:", err)
+			failures = errors.Join(failures, err)
 		}
 	}
 	a.openvpnService.KillDisabledSessions()
 	// OpenVPN routes through Xray via dokodemo-door, so Xray routing must refresh.
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onOcservChanged regenerates OpenConnect configs and restarts services when an
 // OpenConnect inbound is modified.
-func (a *InboundController) onOcservChanged()       { a.ocservChanged(false) }
-func (a *InboundController) onOcservClientChanged() { a.ocservChanged(true) }
-func (a *InboundController) ocservChanged(clientOnly bool) {
+func (a *InboundController) onOcservChanged()             { a.ocservChanged(false) }
+func (a *InboundController) onOcservClientChanged() error { return a.ocservChanged(true) }
+func (a *InboundController) ocservChanged(clientOnly bool) error {
+	var failures error
 	expanded := service.AutoExpandVpnRanges("openconnect")
 	if err := a.ocservService.GenerateAllConfigs(); err != nil {
 		logger.Warning("OpenConnect: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if err := a.ocservService.SetupRouting(); err != nil {
 		logger.Warning("OpenConnect: routing setup failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	// Client-only changes don't restart ocserv (auth is live via RADIUS) — see
 	// l2tpChanged. Restart for inbound-level changes or a pool expansion.
 	if !clientOnly || expanded {
 		if err := a.ocservService.RestartServices(); err != nil {
 			logger.Warning("OpenConnect: service restart failed:", err)
+			failures = errors.Join(failures, err)
 		}
 		service.ResetAllocations("openconnect")
 	}
 	a.ocservService.KillDisabledSessions()
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onSstpChanged regenerates SSTP (accel-ppp) configs and restarts services when an
 // SSTP inbound is modified. Mirrors onOcservChanged: SSTP is a per-inbound native
 // daemon that routes through Xray via dokodemo-door.
-func (a *InboundController) onSstpChanged()       { a.sstpChanged(false) }
-func (a *InboundController) onSstpClientChanged() { a.sstpChanged(true) }
-func (a *InboundController) sstpChanged(clientOnly bool) {
+func (a *InboundController) onSstpChanged()             { a.sstpChanged(false) }
+func (a *InboundController) onSstpClientChanged() error { return a.sstpChanged(true) }
+func (a *InboundController) sstpChanged(clientOnly bool) error {
+	var failures error
 	expanded := service.AutoExpandVpnRanges("sstp")
 	if err := a.sstpService.GenerateAllConfigs(); err != nil {
 		logger.Warning("SSTP: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if err := a.sstpService.SetupRouting(); err != nil {
 		logger.Warning("SSTP: routing setup failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	// Client-only changes don't restart accel-ppp (auth is live via RADIUS) — see
 	// l2tpChanged. Restart for inbound-level changes or a pool expansion.
 	if !clientOnly || expanded {
 		if err := a.sstpService.RestartServices(); err != nil {
 			logger.Warning("SSTP: service restart failed:", err)
+			failures = errors.Join(failures, err)
 		}
 		service.ResetAllocations("sstp")
 	}
 	a.sstpService.KillDisabledSessions()
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onIkev2Changed regenerates strongSwan config and reloads the shared charon when an
 // IKEv2 inbound is modified. Like onSstpChanged/onOcservChanged, IKEv2 routes through
 // Xray via dokodemo-door; unlike them there is ONE shared charon for all inbounds.
-func (a *InboundController) onIkev2Changed()       { a.ikev2Changed(false) }
-func (a *InboundController) onIkev2ClientChanged() { a.ikev2Changed(true) }
-func (a *InboundController) ikev2Changed(clientOnly bool) {
+func (a *InboundController) onIkev2Changed()             { a.ikev2Changed(false) }
+func (a *InboundController) onIkev2ClientChanged() error { return a.ikev2Changed(true) }
+func (a *InboundController) ikev2Changed(clientOnly bool) error {
+	var failures error
 	expanded := service.AutoExpandVpnRanges("ikev2")
 	if err := a.ikev2Service.GenerateAllConfigs(); err != nil {
 		logger.Warning("IKEv2: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if err := a.ikev2Service.SetupRouting(); err != nil {
 		logger.Warning("IKEv2: routing setup failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	// charon hot-reloads via swanctl --load-all (no tunnel drop) and a new client's
 	// conn/pool must be (re)loaded, so always reload — this never disconnects anyone.
 	if err := a.ikev2Service.RestartServices(); err != nil {
 		logger.Warning("IKEv2: service restart failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	// Only drop the IP-allocation cache for inbound-level changes or a pool expansion.
 	if !clientOnly || expanded {
@@ -307,6 +337,7 @@ func (a *InboundController) ikev2Changed(clientOnly bool) {
 	}
 	a.ikev2Service.KillDisabledSessions()
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onMtprotoChanged regenerates the telemt config when an MTProto inbound is modified.
@@ -319,15 +350,18 @@ func (a *InboundController) ikev2Changed(clientOnly bool) {
 // and applies [access.*] edits live, cancelling only the affected accounts' sessions.
 // Inbound-level changes (port, modes, ad tag, upstream) are restart-only, because
 // they live in sections telemt reads once at startup.
-func (a *InboundController) onMtprotoChanged()       { a.mtprotoChanged(false) }
-func (a *InboundController) onMtprotoClientChanged() { a.mtprotoChanged(true) }
-func (a *InboundController) mtprotoChanged(clientOnly bool) {
+func (a *InboundController) onMtprotoChanged()             { a.mtprotoChanged(false) }
+func (a *InboundController) onMtprotoClientChanged() error { return a.mtprotoChanged(true) }
+func (a *InboundController) mtprotoChanged(clientOnly bool) error {
+	var failures error
 	if err := a.mtprotoService.GenerateAllConfigs(); err != nil {
 		logger.Warning("MTProto: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if !clientOnly {
 		if err := a.mtprotoService.RestartServices(); err != nil {
 			logger.Warning("MTProto: service restart failed:", err)
+			failures = errors.Join(failures, err)
 		}
 	} else {
 		// Client-only changes hot-reload a running telemt via its config watcher, but
@@ -335,12 +369,14 @@ func (a *InboundController) mtprotoChanged(clientOnly bool) {
 		// launched the process yet. Start it if down (never supersedes a live one).
 		if err := a.mtprotoService.EnsureServicesRunning(); err != nil {
 			logger.Warning("MTProto: ensure-running failed:", err)
+			failures = errors.Join(failures, err)
 		}
 	}
 	a.mtprotoService.KillDisabledSessions()
 	// The paired socks inbound (and thus this inbound's routing tag) is built from
 	// the mtproto settings, so Xray must pick the change up.
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onSshChanged reconciles the SSH gateway when an inbound is modified. Like mtproto
@@ -348,21 +384,25 @@ func (a *InboundController) mtprotoChanged(clientOnly bool) {
 // (egress reaches Xray through the paired socks inbound). Client-only changes do NOT
 // rebind the listeners: the auth callback reads the DB live, so add/edit/disable takes
 // effect on the next connection. Inbound-level changes (port, host key) rebind.
-func (a *InboundController) onSshChanged()       { a.sshChanged(false) }
-func (a *InboundController) onSshClientChanged() { a.sshChanged(true) }
-func (a *InboundController) sshChanged(clientOnly bool) {
+func (a *InboundController) onSshChanged()             { a.sshChanged(false) }
+func (a *InboundController) onSshClientChanged() error { return a.sshChanged(true) }
+func (a *InboundController) sshChanged(clientOnly bool) error {
+	var failures error
 	if err := a.sshService.ReconcileHostKeys(); err != nil {
 		logger.Warning("SSH: host key reconcile failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if !clientOnly {
 		if err := a.sshService.RestartServices(); err != nil {
 			logger.Warning("SSH: service restart failed:", err)
+			failures = errors.Join(failures, err)
 		}
 	}
 	a.sshService.KillDisabledSessions()
 	// The paired socks inbound (its account list and this inbound's routing tag) is
 	// built from the SSH settings, so Xray must pick the change up.
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onWireguardXrayClientChanged mints the key material and tunnel address every client
@@ -379,59 +419,71 @@ func (a *InboundController) onWireguardXrayClientChanged() {
 // onWgcChanged reconciles WireGuard (C) keys + the kernel interface peer set when a
 // wgc inbound is modified. Like IKEv2 it routes through Xray via dokodemo-door, but
 // there is NO daemon: each inbound is a kernel wgc<id> interface driven by wgctrl.
-func (a *InboundController) onWgcChanged()       { a.wgcChanged(false) }
-func (a *InboundController) onWgcClientChanged() { a.wgcChanged(true) }
-func (a *InboundController) wgcChanged(clientOnly bool) {
+func (a *InboundController) onWgcChanged()             { a.wgcChanged(false) }
+func (a *InboundController) onWgcClientChanged() error { return a.wgcChanged(true) }
+func (a *InboundController) wgcChanged(clientOnly bool) error {
+	var failures error
 	expanded := service.AutoExpandVpnRanges("wg-c")
 	// Mint any missing server/device keypairs (sized to each account's User Limit K) and
 	// persist them, so GenerateAllConfigs can materialize the peers.
 	a.wgcService.ReconcileAllKeys()
 	if err := a.wgcService.GenerateAllConfigs(); err != nil {
 		logger.Warning("WireGuard: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if err := a.wgcService.SetupRouting(); err != nil {
 		logger.Warning("WireGuard: routing setup failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	_ = expanded
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onAwgChanged / onAwgClientChanged reconcile AmneziaWG identically to wg-c (see wgcChanged):
 // grow the 10.8 pool, mint server/device keys + obfuscation params, rebuild the kernel peer
 // set, re-apply routing. No daemon; each inbound is a kernel awg<id> interface.
-func (a *InboundController) onAwgChanged()       { a.awgChanged(false) }
-func (a *InboundController) onAwgClientChanged() { a.awgChanged(true) }
-func (a *InboundController) awgChanged(clientOnly bool) {
+func (a *InboundController) onAwgChanged()             { a.awgChanged(false) }
+func (a *InboundController) onAwgClientChanged() error { return a.awgChanged(true) }
+func (a *InboundController) awgChanged(clientOnly bool) error {
+	var failures error
 	expanded := service.AutoExpandVpnRanges("awg")
 	a.awgService.ReconcileAllKeys()
 	if err := a.awgService.GenerateAllConfigs(); err != nil {
 		logger.Warning("AmneziaWG: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if err := a.awgService.SetupRouting(); err != nil {
 		logger.Warning("AmneziaWG: routing setup failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	_ = expanded
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 // onGreChanged / onGreClientChanged reconcile GRE the same way (see awgChanged): grow the
 // 10.9 pool, size each account's peer slots to the User Limit, rebuild the kernel netdev /
 // route / neighbour state, re-apply routing. No daemon; an account peer is a kernel GRE
 // netdev, or an address bound on the shared catch-all.
-func (a *InboundController) onGreChanged()       { a.greChanged(false) }
-func (a *InboundController) onGreClientChanged() { a.greChanged(true) }
-func (a *InboundController) greChanged(clientOnly bool) {
+func (a *InboundController) onGreChanged()             { a.greChanged(false) }
+func (a *InboundController) onGreClientChanged() error { return a.greChanged(true) }
+func (a *InboundController) greChanged(clientOnly bool) error {
+	var failures error
 	expanded := service.AutoExpandVpnRanges("gre")
 	a.greService.ReconcileAllPeers()
 	if err := a.greService.GenerateAllConfigs(); err != nil {
 		logger.Warning("GRE: config generation failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	if err := a.greService.SetupRouting(); err != nil {
 		logger.Warning("GRE: routing setup failed:", err)
+		failures = errors.Join(failures, err)
 	}
 	_ = expanded
 	_ = clientOnly
 	a.xrayService.SetToNeedRestart()
+	return failures
 }
 
 type CopyInboundClientsRequest struct {
@@ -526,8 +578,11 @@ func (a *InboundController) filterInboundForCaller(c *gin.Context, inbound *mode
 	if user == nil {
 		return false
 	}
-	if !user.IsReseller || inbound == nil {
+	if user.IsSuperAdmin || inbound == nil {
 		return true
+	}
+	if !user.IsReseller {
+		return a.inboundService.FilterManagedInbound(inbound, user.Id) == nil
 	}
 	owned, err := resellerService.OwnedEmails(user.Id)
 	if err != nil {
@@ -1058,6 +1113,11 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 		projected = unionInboundIds(projected, touched)
 	}
 
+	for _, email := range postedClientEmails(data) {
+		if err := service.RecordOperatorAccount(session.GetLoginUser(c), email); err != nil {
+			logger.Warning("recording account ownership:", err)
+		}
+	}
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientAddSuccess"), nil)
 
 	a.reconcileForInbounds(unionInboundIds(membershipIds, projected), needRestart)
@@ -2365,7 +2425,22 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 		return
 	}
 
-	content, err := a.openvpnService.GenerateClientConfig(inbound, proto, browserHost(c))
+	email := strings.TrimSpace(c.Query("email"))
+	if email != "" {
+		var allowed bool
+		clients, _ := a.inboundService.GetClients(inbound)
+		for _, client := range clients {
+			if strings.EqualFold(client.Email, email) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			c.Status(http.StatusNotFound)
+			return
+		}
+	}
+	content, err := a.openvpnService.GenerateClientConfigForAccount(inbound, proto, browserHost(c), email)
 	if err != nil {
 		jsonMsg(c, "Failed to generate client config", err)
 		return
@@ -2989,7 +3064,8 @@ func (a *InboundController) applyClientMemberships(c *gin.Context, email string,
 // resolved from the single inbound in the request body. An account spanning
 // l2tp, wg-c and vless needs onL2tpClientChanged, onWgcClientChanged AND an Xray
 // restart from one request; the old shape could only ever fire the first.
-func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart bool) {
+func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart bool) error {
+	var failures error
 	protocols := map[model.Protocol]bool{}
 	for _, id := range inboundIds {
 		inbound, err := a.inboundService.GetInbound(id)
@@ -3015,27 +3091,27 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 	for protocol := range protocols {
 		switch protocol {
 		case model.L2TP:
-			a.onL2tpClientChanged()
+			failures = errors.Join(failures, a.onL2tpClientChanged())
 		case model.PPTP:
-			a.onPptpClientChanged()
+			failures = errors.Join(failures, a.onPptpClientChanged())
 		case model.OPENVPN:
-			a.onOpenVpnClientChanged()
+			failures = errors.Join(failures, a.onOpenVpnClientChanged())
 		case model.OPENCONNECT:
-			a.onOcservClientChanged()
+			failures = errors.Join(failures, a.onOcservClientChanged())
 		case model.SSTP:
-			a.onSstpClientChanged()
+			failures = errors.Join(failures, a.onSstpClientChanged())
 		case model.IKEV2:
-			a.onIkev2ClientChanged()
+			failures = errors.Join(failures, a.onIkev2ClientChanged())
 		case model.WGC:
-			a.onWgcClientChanged()
+			failures = errors.Join(failures, a.onWgcClientChanged())
 		case model.AWG:
-			a.onAwgClientChanged()
+			failures = errors.Join(failures, a.onAwgClientChanged())
 		case model.GRE:
-			a.onGreClientChanged()
+			failures = errors.Join(failures, a.onGreClientChanged())
 		case model.MTPROTO:
-			a.onMtprotoClientChanged()
+			failures = errors.Join(failures, a.onMtprotoClientChanged())
 		case model.SSH:
-			a.onSshClientChanged()
+			failures = errors.Join(failures, a.onSshClientChanged())
 		case model.WireGuard:
 			// Xray-native, so it needs the core restarted like every other default
 			// case below, but its peers do not exist until the keys and tunnel
@@ -3050,6 +3126,7 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 	if xrayOnly {
 		a.xrayService.SetToNeedRestart()
 	}
+	return failures
 }
 
 // postedClientEmail reads the account name out of a client-mutating request body.

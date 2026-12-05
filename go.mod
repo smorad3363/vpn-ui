@@ -35,6 +35,7 @@ require (
 )
 
 require (
+	filippo.io/age v1.2.1 // indirect
 	github.com/Azure/go-ntlmssp v0.1.1 // indirect
 	github.com/Jipok/wgctrl-go v1.2.0 // indirect
 	github.com/andybalholm/brotli v1.2.1 // indirect

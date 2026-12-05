@@ -247,7 +247,32 @@ func (s *SubService) getFallbackMaster(dest string, streamSettings string) (stri
 	return inbound.Listen, inbound.Port, string(modifiedStream), nil
 }
 
+// Copy the native stream's render settings so per-account hosts never
+// change the listener or another account's output.
+func withSalesEndpoint(inbound *model.Inbound, email string) *model.Inbound {
+	host := service.SalesEndpoint(inbound.Id, email, "")
+	if host == "" {
+		return inbound
+	}
+	copy := *inbound
+	copy.Listen = host
+	stream := unmarshalStreamSettings(inbound.StreamSettings)
+	if proxies, ok := stream["externalProxy"].([]any); ok {
+		for _, raw := range proxies {
+			if proxy, ok := raw.(map[string]any); ok {
+				proxy["dest"] = host
+			}
+		}
+		if data, err := json.Marshal(stream); err == nil {
+			copy.StreamSettings = string(data)
+		}
+	}
+	return &copy
+}
+
 func (s *SubService) getLink(inbound *model.Inbound, email string) string {
+	inbound = withSalesEndpoint(inbound, email)
+
 	switch inbound.Protocol {
 	case "vmess":
 		return s.genVmessLink(inbound, email)
@@ -406,7 +431,7 @@ func (s *SubService) genMtprotoLink(inbound *model.Inbound, email string) string
 			if !proxy.ModeEnabled(mode) {
 				continue
 			}
-			links = append(links, "tg://proxy?server="+encodeURIComponentGo(ep.host)+
+			links = append(links, "tg://proxy?server="+encodeURIComponentGo(service.SalesEndpoint(inbound.Id, email, ep.host))+
 				"&port="+strconv.Itoa(ep.port)+
 				"&secret="+mtprotoSecretFor(c.Secret, mode, proxy.TlsDomain))
 		}

@@ -15,20 +15,8 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/web/session"
 )
 
-// getRemoteIp extracts the real IP address from the request headers or remote address.
 func getRemoteIp(c *gin.Context) string {
-	value := c.GetHeader("X-Real-IP")
-	if value != "" {
-		return value
-	}
-	value = c.GetHeader("X-Forwarded-For")
-	if value != "" {
-		ips := strings.Split(value, ",")
-		return ips[0]
-	}
-	addr := c.Request.RemoteAddr
-	ip, _, _ := net.SplitHostPort(addr)
-	return ip
+	return c.ClientIP()
 }
 
 // jsonMsg sends a JSON response with a message and error status.
@@ -65,11 +53,13 @@ func jsonMsgObj(c *gin.Context, msg string, obj any, err error) {
 			logger.Warning(I18nWeb(c, "somethingWentWrong") + " " + I18nWeb(c, "fail"))
 		}
 	}
+	c.Set(auditSuccessKey, m.Success)
 	c.JSON(http.StatusOK, m)
 }
 
 // pureJsonMsg sends a pure JSON message response with custom status code.
 func pureJsonMsg(c *gin.Context, statusCode int, success bool, msg string) {
+	c.Set(auditSuccessKey, success)
 	c.JSON(statusCode, entity.Msg{
 		Success: success,
 		Msg:     msg,
@@ -122,6 +112,10 @@ func html(c *gin.Context, name string, title string, data gin.H) {
 	// courtesy, not a control.
 	data["perms"] = templatePerms(c)
 	data["me"] = currentUserId(c)
+	if actor := session.GetLoginUser(c); actor != nil {
+		data["root"] = actor.IsSuperAdmin
+		data["sales_reseller"] = actor.IsReseller && service.UsesSalesPolicy(actor.Id)
+	}
 	// A reseller's own limits, for the pages they actually use. Delivered with the
 	// page rather than over XHR because the client modal has to know BEFORE first
 	// paint whether to render an expiry field at all: fetching it would flash a
