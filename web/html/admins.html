@@ -3,6 +3,7 @@
 
 {{ template "page/body_start" .}}
 {{template "page/shell_start" . }}
+      {{ if .root }}<a class="ant-btn" href="{{ .base_path }}panel/sales">{{ i18n "sales.operators" }}</a>{{ end }}
       <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
         <transition name="list" appear>
           <a-row :gutter="[16, 16]" :style="{ margin: 0 }">

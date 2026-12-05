@@ -662,14 +662,14 @@ func (s *AwgService) RenderClientConfigs(inbound *model.Inbound, email, endpoint
 		if port <= 0 {
 			port = inbound.Port
 		}
-		targets = append(targets, endpointTarget{host: dest, port: port, remark: strings.TrimSpace(ep.Remark)})
+		targets = append(targets, endpointTarget{host: SalesEndpoint(inbound.Id, email, dest), port: port, remark: strings.TrimSpace(ep.Remark)})
 	}
 	if len(targets) == 0 {
 		host := endpointHost
 		if l := strings.TrimSpace(inbound.Listen); l != "" && l != "0.0.0.0" {
 			host = l
 		}
-		targets = append(targets, endpointTarget{host: host, port: inbound.Port})
+		targets = append(targets, endpointTarget{host: SalesEndpoint(inbound.Id, email, host), port: inbound.Port})
 	}
 
 	var out []AwgClientConfig
@@ -783,14 +783,14 @@ func (s *AwgService) RenderClientParams(inbound *model.Inbound, email, endpointH
 		if port <= 0 {
 			port = inbound.Port
 		}
-		targets = append(targets, endpointTarget{host: dest, port: port, remark: strings.TrimSpace(ep.Remark)})
+		targets = append(targets, endpointTarget{host: SalesEndpoint(inbound.Id, email, dest), port: port, remark: strings.TrimSpace(ep.Remark)})
 	}
 	if len(targets) == 0 {
 		host := endpointHost
 		if l := strings.TrimSpace(inbound.Listen); l != "" && l != "0.0.0.0" {
 			host = l
 		}
-		targets = append(targets, endpointTarget{host: host, port: inbound.Port})
+		targets = append(targets, endpointTarget{host: SalesEndpoint(inbound.Id, email, host), port: inbound.Port})
 	}
 	dns := strings.Split(settings.dnsList(), ", ")
 	mtu := settings.mtu()

@@ -203,7 +203,11 @@ func (s *SubService) getInboundsBySubId(subId string) ([]*model.Inbound, error) 
 			JSON_EACH(CASE WHEN JSON_VALID(inbounds.settings)
 				THEN JSON_EXTRACT(inbounds.settings, '$.clients') ELSE '[]' END) AS client
 		WHERE
-			protocol in ('vmess','vless','trojan','shadowsocks','hysteria','hysteria2','anytls','tuic','naive','mtproto','ssh','wg-c','awg','gre','openvpn','l2tp','pptp','openconnect','sstp','ikev2')
+			(protocol in ('vmess','vless','trojan','shadowsocks','hysteria','hysteria2','anytls','tuic','naive','mtproto','ssh','wg-c','awg','gre','openvpn','l2tp','pptp','openconnect','sstp','ikev2')
+				OR (protocol = 'wireguard' AND EXISTS (
+					SELECT 1 FROM sold_services JOIN accounts ON accounts.id = sold_services.account_id
+					WHERE accounts.sub_id = JSON_EXTRACT(client.value, '$.subId')
+				)))
 			AND JSON_EXTRACT(client.value, '$.subId') = ? AND enable = ?
 	)`, subId, true).Order("id ASC").Find(&inbounds).Error
 	if err != nil {
@@ -247,7 +251,32 @@ func (s *SubService) getFallbackMaster(dest string, streamSettings string) (stri
 	return inbound.Listen, inbound.Port, string(modifiedStream), nil
 }
 
+// Copy the native stream's render settings so per-account hosts never
+// change the listener or another account's output.
+func withSalesEndpoint(inbound *model.Inbound, email string) *model.Inbound {
+	host := service.SalesEndpoint(inbound.Id, email, "")
+	if host == "" {
+		return inbound
+	}
+	copy := *inbound
+	copy.Listen = host
+	stream := unmarshalStreamSettings(inbound.StreamSettings)
+	if proxies, ok := stream["externalProxy"].([]any); ok {
+		for _, raw := range proxies {
+			if proxy, ok := raw.(map[string]any); ok {
+				proxy["dest"] = host
+			}
+		}
+		if data, err := json.Marshal(stream); err == nil {
+			copy.StreamSettings = string(data)
+		}
+	}
+	return &copy
+}
+
 func (s *SubService) getLink(inbound *model.Inbound, email string) string {
+	inbound = withSalesEndpoint(inbound, email)
+
 	switch inbound.Protocol {
 	case "vmess":
 		return s.genVmessLink(inbound, email)
@@ -406,7 +435,7 @@ func (s *SubService) genMtprotoLink(inbound *model.Inbound, email string) string
 			if !proxy.ModeEnabled(mode) {
 				continue
 			}
-			links = append(links, "tg://proxy?server="+encodeURIComponentGo(ep.host)+
+			links = append(links, "tg://proxy?server="+encodeURIComponentGo(service.SalesEndpoint(inbound.Id, email, ep.host))+
 				"&port="+strconv.Itoa(ep.port)+
 				"&secret="+mtprotoSecretFor(c.Secret, mode, proxy.TlsDomain))
 		}

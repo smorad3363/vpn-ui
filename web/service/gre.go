@@ -1270,6 +1270,7 @@ func (s *GreService) RenderPeerConfigs(inbound *model.Inbound, email, endpointHo
 	if ip := s.localIPFor(inbound); ip != nil {
 		server = ip.String()
 	}
+	server = SalesEndpoint(inbound.Id, email, server)
 	blockNet, _ := greBlockFor(inbound, settings)
 	gw := greGateway(blockNet)
 	gwStr := ""

@@ -37,8 +37,8 @@ func GeneratePanelSelfSignedCert(dir, ip string) (certPath, keyPath string, err 
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
 		Subject: pkix.Name{
-			Organization: []string{"stargate-ui"},
-			CommonName:   "stargate-ui panel",
+			Organization: []string{"Network Services"},
+			CommonName:   "Management Service",
 		},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),

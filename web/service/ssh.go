@@ -534,7 +534,7 @@ func (s *SshService) RenderClientConfigs(inbound *model.Inbound, email, endpoint
 		if port <= 0 {
 			port = inbound.Port
 		}
-		targets = append(targets, endpointTarget{host: dest, port: port, remark: strings.TrimSpace(ep.Remark)})
+		targets = append(targets, endpointTarget{host: SalesEndpoint(inbound.Id, email, dest), port: port, remark: strings.TrimSpace(ep.Remark)})
 	}
 	if len(targets) == 0 {
 		// Parity with OpenVPN: an explicit non-wildcard Listen address wins over the
@@ -543,7 +543,7 @@ func (s *SshService) RenderClientConfigs(inbound *model.Inbound, email, endpoint
 		if l := strings.TrimSpace(inbound.Listen); l != "" && l != "0.0.0.0" {
 			host = l
 		}
-		targets = append(targets, endpointTarget{host: host, port: inbound.Port})
+		targets = append(targets, endpointTarget{host: SalesEndpoint(inbound.Id, email, host), port: inbound.Port})
 	}
 
 	var acct *sshClient

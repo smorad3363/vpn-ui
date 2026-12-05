@@ -352,7 +352,10 @@ func (s *ResellerService) OwnsClientEmail(email string, userId int) (bool, error
 func (s *ResellerService) OwnedEmails(userId int) (map[string]bool, error) {
 	var emails []string
 	err := database.GetDB().Model(&model.ResellerClient{}).
-		Where("user_id = ?", userId).Pluck("email", &emails).Error
+		Where("user_id = ?", userId).
+		Where(`NOT EXISTS (SELECT 1 FROM sold_services JOIN accounts ON accounts.id = sold_services.account_id
+			WHERE LOWER(TRIM(accounts.email)) = LOWER(TRIM(reseller_clients.email))
+			AND (sold_services.provisioning = 1 OR sold_services.delete_pending = 1))`).Pluck("email", &emails).Error
 	if err != nil {
 		return nil, err
 	}
@@ -550,6 +553,15 @@ func applyToSettings(data *model.Inbound, profile *model.ResellerProfile, q Char
 // Returns an inactive ticket for an admin or super admin: they have no balance,
 // so there is nothing to price and nothing to roll back.
 func (s *ResellerService) PrepareClientCreate(user *model.User, data *model.Inbound) (ChargeTicket, error) {
+	if user != nil && user.IsReseller {
+		managed, err := activeSalesPolicy(database.GetDB(), user.Id)
+		if err != nil {
+			return ChargeTicket{}, err
+		}
+		if managed {
+			return ChargeTicket{}, ErrManagedService
+		}
+	}
 	if user == nil || !user.IsReseller {
 		return ChargeTicket{}, nil
 	}
@@ -1319,6 +1331,13 @@ func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec Resell
 	if err != nil {
 		return err
 	}
+	managed, err := activeSalesPolicy(database.GetDB(), id)
+	if err != nil {
+		return err
+	}
+	if managed {
+		return ErrManagedService
+	}
 	spec.Username = normalizeUsername(spec.Username)
 	if spec.Username == "" {
 		return errors.New("username is required")
@@ -1383,6 +1402,13 @@ func (s *ResellerService) Recharge(caller *model.User, id int, deltaBytes int64)
 	if err != nil {
 		return err
 	}
+	managed, err := activeSalesPolicy(database.GetDB(), id)
+	if err != nil {
+		return err
+	}
+	if managed {
+		return ErrManagedService
+	}
 	next := profile.AllowanceBytes + deltaBytes
 	if next < 0 {
 		next = 0
@@ -1421,6 +1447,13 @@ func (s *ResellerService) DeleteReseller(caller *model.User, id int, mode string
 	user, _, err := s.manageable(caller, id)
 	if err != nil {
 		return DeleteResult{}, err
+	}
+	managed, err := activeSalesPolicy(database.GetDB(), id)
+	if err != nil {
+		return DeleteResult{}, err
+	}
+	if managed {
+		return DeleteResult{}, ErrManagedService
 	}
 	db := database.GetDB()
 	var rows []model.ResellerClient

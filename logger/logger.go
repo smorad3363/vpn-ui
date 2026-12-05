@@ -5,7 +5,7 @@ package logger
 import (
 	"fmt"
 	"os"
-	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
@@ -14,13 +14,14 @@ import (
 
 const (
 	maxLogBufferSize = 10240                 // Maximum log entries kept in memory
-	logFileName      = "stargate-ui.log"            // Log file name
+	logFileName      = "stargate-ui.log"     // Log file name
 	timeFormat       = "2006/01/02 15:04:05" // Log timestamp format
 )
 
 var (
-	logger  *logging.Logger
-	logFile *os.File
+	logger   *logging.Logger
+	logFile  *rotatingLog
+	bufferMu sync.Mutex
 
 	// logBuffer maintains recent log entries in memory for web UI retrieval
 	logBuffer []struct {
@@ -73,18 +74,11 @@ func initDefaultBackend() logging.Backend {
 }
 
 // initFileBackend creates the file logging backend.
-// Creates log directory and truncates log file on startup for fresh logs.
+// Opens the bounded technical log in append mode.
 func initFileBackend() logging.Backend {
-	logDir := config.GetLogFolder()
-	if err := os.MkdirAll(logDir, 0o750); err != nil {
-		fmt.Fprintf(os.Stderr, "failed to create log folder %s: %v\n", logDir, err)
-		return nil
-	}
-
-	logPath := filepath.Join(logDir, logFileName)
-	file, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o660)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to open log file %s: %v\n", logPath, err)
+	file := &rotatingLog{dir: config.GetLogFolder(), name: logFileName, budget: logBudget() / 2}
+	if err := file.open(); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to open technical log: %v\n", err)
 		return nil
 	}
 
@@ -178,6 +172,8 @@ func Errorf(format string, args ...any) {
 
 // addToBuffer adds a log entry to the in-memory ring buffer for web UI retrieval.
 func addToBuffer(level string, newLog string) {
+	bufferMu.Lock()
+	defer bufferMu.Unlock()
 	t := time.Now()
 	if len(logBuffer) >= maxLogBufferSize {
 		logBuffer = logBuffer[1:]
@@ -197,6 +193,8 @@ func addToBuffer(level string, newLog string) {
 
 // GetLogs retrieves up to c log entries from the buffer that are at or below the specified level.
 func GetLogs(c int, level string) []string {
+	bufferMu.Lock()
+	defer bufferMu.Unlock()
 	var output []string
 	logLevel, _ := logging.LogLevel(level)
 

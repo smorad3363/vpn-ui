@@ -396,7 +396,7 @@ func (s *PptpService) KillDisabledSessions() {
 	}
 
 	if len(disabled) > 0 && s.radiusService != nil {
-		s.radiusService.KillSessionsByEmail(disabled)
+		s.radiusService.KillSessionsByEmail("pptp", disabled)
 	}
 }
 
@@ -413,7 +413,7 @@ func (s *PptpService) DisableClients(emails []string) {
 	}
 
 	if s.radiusService != nil {
-		s.radiusService.KillSessionsByEmail(emailSet)
+		s.radiusService.KillSessionsByEmail("pptp", emailSet)
 	}
 }
 

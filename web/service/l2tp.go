@@ -911,7 +911,7 @@ func (s *L2tpService) KillDisabledSessions() {
 	}
 
 	if len(disabled) > 0 && s.radiusService != nil {
-		s.radiusService.KillSessionsByEmail(disabled)
+		s.radiusService.KillSessionsByEmail("l2tp", disabled)
 	}
 }
 
@@ -928,7 +928,7 @@ func (s *L2tpService) DisableClients(emails []string) {
 	}
 
 	if s.radiusService != nil {
-		s.radiusService.KillSessionsByEmail(emailSet)
+		s.radiusService.KillSessionsByEmail("l2tp", emailSet)
 	}
 }
 

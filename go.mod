@@ -3,6 +3,7 @@ module github.com/mhsanaei/3x-ui/v2
 go 1.26.2
 
 require (
+	filippo.io/age v1.2.1
 	github.com/gin-contrib/gzip v1.2.6
 	github.com/gin-contrib/sessions v1.1.0
 	github.com/gin-gonic/gin v1.12.0

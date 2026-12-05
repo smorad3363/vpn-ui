@@ -328,3 +328,31 @@ The existing upstream and Stargate donation addresses shown in the panel are lis
 🔹BTC: ```bc1qyde5v9v8csenvwvardpr66u6pzlal4652kqvmv```
 
 🔹ETH: ```0x068e3F9B46ffB7449E5b761764ebe2C3fA8A3292```
+
+## Release candidate and portable recovery
+
+The stable release stays at `v1.9.4.1`. The next candidate is installed by pinning both the installer and the asset. The installer verifies the asset SHA-256 before changing the service.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.1/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.1 bash
+```
+
+An in-place installation takes a pre-upgrade database and binary snapshot. Use that snapshot if rolling back after the new billing features have been used.
+
+Generate the recovery key on a machine you control. Keep the key file off the panel host and enter the printed public key in **Services → Backup and restore**. The private chat ID is the administrator's personal Telegram chat with the configured bot.
+
+```bash
+umask 077
+./stargate-ui recovery key > recovery.key
+```
+
+A full bundle includes a consistent database snapshot, the panel executable, the referenced TLS files, the panel's configured runtime files, and a manifest of paths, domains and listeners. The panel retains the previous healthy copy if a new copy fails. Telegram delivery uses numbered encrypted parts with a separate manifest.
+
+On a blank server, verify a complete bundle or the downloaded parts beside their manifest before installing any panel data. A verified manifest lists addresses and listeners that may need matching network configuration. Keep each customer's public hostname, port and TLS or VPN identity when moving DNS or an external tunnel.
+
+```bash
+./stargate-ui recovery restore --bundle recovery.parts.json --identity recovery.key
+sudo ./stargate-ui recovery restore --bundle recovery.parts.json --identity recovery.key --apply --start
+```
+
+The first command verifies the archive without writing to the destination. The second restores the original file paths and prepares and starts the active protocols. Existing target files cause the restore to stop. External DNS, tunnels, firewall rules and certificates tied to a previous IP need the corresponding host configuration.

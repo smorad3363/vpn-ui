@@ -531,7 +531,7 @@ func (s *OcservService) StopServices() {
 // egresses with. It becomes the CN and the SANs, which is not decoration: a
 // certificate with NO subjectAltName cannot be verified by name by anything, so
 // every client had to be told to skip the check. This used to mint a fixed CN of
-// "stargate-ui OpenConnect Server" and no SAN at all, which meant AnyConnect, the
+// "OpenConnect Server" and no SAN at all, which meant AnyConnect, the
 // openconnect CLI and this panel's own OpenConnect OUTBOUND all failed
 // verification against a gateway whose certificate the operator had handed them,
 // with nothing wrong on either side but the certificate itself. The IKEv2
@@ -551,13 +551,13 @@ func (s *OcservService) GenerateSelfSignedCert(serverAddr string) (string, strin
 	if cn == "" {
 		// Nothing to name it after. Keep the old CN rather than inventing one, so a
 		// host whose address cannot be detected produces exactly what it used to.
-		cn = "stargate-ui OpenConnect Server"
+		cn = "OpenConnect Server"
 	}
 
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
 		Subject: pkix.Name{
-			Organization: []string{"stargate-ui"},
+			Organization: []string{"Network Services"},
 			CommonName:   cn,
 		},
 		NotBefore:             time.Now(),
