@@ -533,24 +533,32 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient age.Recipient)
 		return RecoveryStatus{}, err
 	}
 	budget := settings.LimitMiB << 20
-	// Delete superseded local copies first. Keep the latest complete copy if
-	// the next run cannot fit or encounters a missing required file.
-	for i, bundle := range existing {
-		if i > 1 && !bundle.Delivered.IsZero() {
-			path, err := recoveryBundleFile(bundle.Id)
-			if err != nil {
-				return RecoveryStatus{}, err
-			}
-			if err := os.RemoveAll(filepath.Dir(path)); err != nil {
-				return RecoveryStatus{}, err
-			}
-			continue
-		}
+	for _, bundle := range existing {
 		budget -= bundle.Size
 	}
 	source, err := os.Stat(config.GetDBPath())
 	if err != nil {
 		return RecoveryStatus{}, err
+	}
+	// A disconnected bot cannot indefinitely block new local snapshots.
+	// Keep the newest healthy copy until its replacement has been sealed.
+	needed := 2 * source.Size()
+	if len(existing) != 0 {
+		needed += existing[0].Size
+	}
+	for i := len(existing) - 1; i > 0 && (i > 2 || budget <= needed); i-- {
+		bundle := existing[i]
+		path, err := recoveryBundleFile(bundle.Id)
+		if err != nil {
+			return RecoveryStatus{}, err
+		}
+		if err := os.RemoveAll(filepath.Dir(path)); err != nil {
+			return RecoveryStatus{}, err
+		}
+		budget += bundle.Size
+		if bundle.Delivered.IsZero() {
+			_ = SetOperationalAlert("backup/retention", 3, "An older queued backup expired while retaining the latest local copy")
+		}
 	}
 	if source.Size() >= budget/2 {
 		return RecoveryStatus{}, errors.New("insufficient recovery disk budget for a consistent database snapshot")

@@ -404,6 +404,8 @@ func (a *InboundController) processSales(radius *service.RadiusService) {
 		}
 		if failure != nil {
 			logger.Warning("provisioning a service:", failure)
+		}
+		if len(changes) > 0 {
 			_ = a.reconcileForInbounds(changes, true)
 		}
 	}

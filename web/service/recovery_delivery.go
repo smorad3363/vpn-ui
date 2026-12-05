@@ -158,9 +158,18 @@ func RunPortableRecovery(create bool) {
 		_ = SetOperationalAlert("backup/local", 4, "Recovery inventory could not be read")
 		return
 	}
+	var damaged bool
+	if len(bundles) != 0 {
+		path, err := recoveryBundleFile(bundles[0].Id)
+		if err != nil {
+			damaged = true
+		} else if info, err := os.Stat(path); err != nil || info.Size() != bundles[0].Size {
+			damaged = true
+		}
+	}
 	if settings.Recipient == "" {
 		_ = SetOperationalAlert("backup/local", 4, "Recovery public key has not been configured")
-	} else if create || len(bundles) == 0 || time.Since(bundles[0].Created) >= time.Duration(settings.Hours)*time.Hour {
+	} else if create || damaged || len(bundles) == 0 || time.Since(bundles[0].Created) >= time.Duration(settings.Hours)*time.Hour {
 		status, err := CreateRecoveryBundle(settings)
 		if err != nil {
 			_ = SetOperationalAlert("backup/local", 4, err.Error())

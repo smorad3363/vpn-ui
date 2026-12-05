@@ -517,6 +517,17 @@ func (SalesService) ActivateSale(id int) error {
 				return err
 			}
 		}
+		if item.Mode == SalesMetered {
+			wallet, err := loadSalesWallet(tx, item.UserId, SalesBytes)
+			if err != nil {
+				return err
+			}
+			if wallet.Balance <= 0 {
+				if _, err := updateSalesPause(tx, &account, pauseBalance, true, false, now); err != nil {
+					return err
+				}
+			}
+		}
 		return tx.Model(&op).Update("status", "applying").Error
 	})
 }
@@ -543,6 +554,13 @@ func (SalesService) CompleteSale(id int, ready bool) ([]int, error) {
 		if err := tx.Model(&model.SalesOperation{}).Where("actor_id = ? AND key = ?", item.UserId, item.ProvisionKey).
 			Update("status", "complete").Error; err != nil {
 			return err
+		}
+		if item.Mode == SalesMetered {
+			var err error
+			changes, err = updateMeteredHolds(tx, item.UserId, time.Now().UnixMilli())
+			if err != nil {
+				return err
+			}
 		}
 		return saleEvent(tx, item.UserId, item.UserId, item.AccountId, "sale-ready", item.Mode, 0, 0, "")
 	})
