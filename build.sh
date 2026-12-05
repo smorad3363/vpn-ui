@@ -281,14 +281,14 @@ OUT_DIR="$REPO_ROOT/build/out"
 OUT_BIN="$OUT_DIR/stargate-ui-$ARCH"
 step "compiling stargate-ui"
 if (( DRY_RUN )); then
-    info "would run: CGO_ENABLED=1 GOARCH=$ARCH go build -o build/out/stargate-ui-$ARCH main.go"
+    info "would run: CGO_ENABLED=1 GOARCH=$ARCH go build -o build/out/stargate-ui-$ARCH ."
     hr
     ok "dry run: nothing was built"
     hr
     exit 0
 fi
 mkdir -p "$OUT_DIR"
-CGO_ENABLED=1 GOARCH="$ARCH" go build -o "$OUT_BIN" main.go
+CGO_ENABLED=1 GOARCH="$ARCH" go build -o "$OUT_BIN" .
 
 hr
 ok "done: ${_CB:-}$(ls -lh "$OUT_BIN" | awk '{print $5}')${_CR:-} -> ${_CB:-}build/out/stargate-ui-${ARCH}${_CR:-}"
