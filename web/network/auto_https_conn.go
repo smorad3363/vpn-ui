@@ -45,7 +45,12 @@ func (c *AutoHttpsConn) readRequest() bool {
 		return false
 	}
 	resp := http.Response{
-		Header: http.Header{},
+		Proto:         "HTTP/1.1",
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Header:        http.Header{},
+		ContentLength: 0,
+		Close:         true,
 	}
 	resp.StatusCode = http.StatusTemporaryRedirect
 	location := fmt.Sprintf("https://%v%v", request.Host, request.RequestURI)

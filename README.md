@@ -104,7 +104,7 @@ This fork extends the upstream STARGATE-UI with additional account automation, s
 Run the installer on amd64 Linux with systemd. It downloads and verifies the binary for the specified release.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.4/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.4 bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
 ```
 
 ### Upgrade an existing Stargate installation
@@ -112,7 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.4/depl
 The installer requires an existing Stargate binary and database. It backs up both files before upgrading.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.4/deploy.sh | sudo env REQUIRE_EXISTING=1 VPNUI_RELEASE=v1.10.0-rc.4 bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
 ```
 
 ## Uninstalling the Panel
@@ -331,7 +331,7 @@ The existing upstream and Stargate donation addresses shown in the panel are lis
 
 ## Release candidate and portable recovery
 
-The [install command](#installing-the-panel) pins both the installer and the asset to `v1.10.0-rc.4`. The installer verifies the asset SHA-256 before changing the service.
+The [install command](#installing-the-panel) selects the verified release pinned by the main installer. Older release tags remain available for rollback. The installer verifies the asset SHA-256 before changing the service.
 
 An in-place installation takes a pre-upgrade database and binary snapshot. Use that snapshot if rolling back after the new billing features have been used.
 
