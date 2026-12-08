@@ -162,14 +162,10 @@ func (a *SUBController) subs(c *gin.Context) {
 			if !exists {
 				basePath = "/"
 			}
-			// Add subId to base_path for asset URLs
-			basePathStr := basePath.(string)
-			if basePathStr == "/" {
-				basePathStr = "/" + subId + "/"
-			} else {
-				// Remove trailing slash if exists, add subId, then add trailing slash
-				basePathStr = strings.TrimRight(basePathStr, "/") + "/" + subId + "/"
-			}
+			// Static assets are mounted at the subscription prefix, not at an
+			// individual account URL. This also keeps root-path subscriptions
+			// working and avoids sending the secret subId in every asset URL.
+			basePathStr := strings.TrimRight(basePath.(string), "/") + "/"
 			page := a.subService.BuildPageData(subId, hostHeader, traffic, lastOnline, subs, subURL, subJsonURL, subClashURL, basePathStr)
 			// OpenVPN and WireGuard cannot be set up from a link: the page offers their
 			// config files as downloads. Rendered only for the browser view, since a
