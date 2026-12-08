@@ -197,7 +197,7 @@ jobs:
           gh release view "$VERSION" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets"
           grep -Fx stargate-ui-amd64 "$RUNNER_TEMP/release-assets"
           grep -Fx SHA256SUMS "$RUNNER_TEMP/release-assets"
-          git fetch origin main
+          git fetch origin refs/heads/main:refs/remotes/origin/main
           git switch --detach origin/main
           # Never overwrite concurrent installer changes or downgrade a newer release.
           grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.6}"' deploy.sh
