@@ -53,6 +53,13 @@ warn() { printf '%swarning:%s %s\n' "$B$YELLOW" "$R" "$*" >&2; }
 die()  { printf '%serror:%s %s\n'   "$B$RED" "$R" "$*" >&2; exit 1; }
 hr()   { printf '%s%s%s\n' "$D" "$(printf '%.0s-' {1..60})" "$R"; }
 
+RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.2}"
+if [[ -n "$RELEASE_TAG" ]]; then
+    [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$ ]] || die "Invalid VPNUI_RELEASE tag."
+    RELEASE_URL="https://github.com/$REPO/releases/download/$RELEASE_TAG"
+    DL_URL="$RELEASE_URL/$ASSET"
+fi
+
 # Byte counts the way a human reads them (one decimal from KB up). Shared by the
 # live download line and its final summary, so the two can never disagree about
 # units. Integer-only maths: no awk/bc dependency for something this small.
@@ -125,15 +132,15 @@ elif command -v wget >/dev/null 2>&1; then DL="wget"
 else die "need 'curl' or 'wget' to download the release."; fi
 
 # Resolve + download the latest release asset
-msg "Fetching latest release of $REPO"
+msg "Fetching ${RELEASE_TAG:-latest release} of $REPO"
 
 # Best-effort: read the release tag from the /releases/latest redirect (display only).
-ver=""
-if [[ "$DL" == "curl" ]]; then
+ver="$RELEASE_TAG"
+if [[ -z "$ver" && "$DL" == "curl" ]]; then
     ver="$(curl -sILo /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null \
            | grep -oE 'tag/[^/[:space:]]+$' | sed 's#tag/##' || true)"
 fi
-[[ -n "$ver" ]] && act "latest release: ${GREEN}${ver}${R}" || act "asset: ${GREEN}${ASSET}${R}"
+[[ -n "$ver" ]] && act "release: ${GREEN}${ver}${R}" || act "asset: ${GREEN}${ASSET}${R}"
 if [[ "$MODE" == "update" ]]; then
     act "mode:   ${YELLOW}update${R} (${OLD_VER:-unknown} -> ${ver:-latest})"
 else
@@ -315,6 +322,18 @@ fetch_asset "$DL_URL" "$tmp" \
 # Back to the plain tmp-file cleanup for the rest of the run: nothing below this
 # point owns a background job, so the download's signal handling ends here.
 trap - INT TERM
+
+if [[ -n "$RELEASE_TAG" ]]; then
+    command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required for pinned installation."
+    if [[ "$DL" == "curl" ]]; then
+        sums="$(curl -fsSL --retry 2 "$RELEASE_URL/SHA256SUMS")" || die "Could not download release checksums."
+    else
+        sums="$(wget -qO- "$RELEASE_URL/SHA256SUMS")" || die "Could not download release checksums."
+    fi
+    expected="$(awk -v asset="$ASSET" '$2 == asset || $2 == "*" asset { print $1 }' <<<"$sums")"
+    [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || die "Release checksum missing for $ASSET."
+    printf '%s  %s\n' "$expected" "$tmp" | sha256sum --status -c - || die "Release checksum mismatch."
+fi
 
 # Sanity: non-empty and a real Linux ELF binary (not an HTML 404 page).
 [[ -s "$tmp" ]] || die "downloaded file is empty."
