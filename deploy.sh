@@ -53,7 +53,7 @@ warn() { printf '%swarning:%s %s\n' "$B$YELLOW" "$R" "$*" >&2; }
 die()  { printf '%serror:%s %s\n'   "$B$RED" "$R" "$*" >&2; exit 1; }
 hr()   { printf '%s%s%s\n' "$D" "$(printf '%.0s-' {1..60})" "$R"; }
 
-RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.2}"
+RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.3}"
 if [[ -n "$RELEASE_TAG" ]]; then
     [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$ ]] || die "Invalid VPNUI_RELEASE tag."
     RELEASE_URL="https://github.com/$REPO/releases/download/$RELEASE_TAG"
@@ -556,7 +556,7 @@ if [[ "$MODE" == "install" ]]; then
             # real-cert request; the sourced SSL function picks the challenge.
             if [[ -n "$DOMAIN" || -n "${DEPLOY_CF_TOKEN:-}" ]]; then
                 tls_choice="letsencrypt"
-            elif [[ -r /dev/tty ]]; then
+            elif ( : </dev/tty ) 2>/dev/null; then
                 {
                     printf '%s::%s %sPanel access mode%s\n' "$B$BLUE" "$R" "$WHITE" "$R"
                     printf "    %s1)%s HTTPS  (real cert via Let's Encrypt: Cloudflare token, manual, or this server's IP)\n" "$GREEN" "$R"
@@ -594,7 +594,7 @@ if [[ "$MODE" == "install" ]]; then
         # The import brought its own admin login; randomizing now would throw it
         # away. Keep it and just install the unit (the port was preserved too).
         cred_mode="keep"
-    elif [[ -r /dev/tty ]]; then
+    elif ( : </dev/tty ) 2>/dev/null; then
         {
             printf '%s::%s %sPanel login / access%s\n' "$B$BLUE" "$R" "$WHITE" "$R"
             printf '    %s1)%s Randomize  (port, username, password, web path) %s[default]%s\n' "$GREEN" "$R" "$D" "$R"
