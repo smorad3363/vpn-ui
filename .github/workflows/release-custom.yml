@@ -77,7 +77,7 @@ jobs:
           path: build/out/stargate-ui-amd64
           if-no-files-found: error
   candidate:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/release/v1.10.0-rc.2'
+    if: github.ref == 'refs/heads/release/v1.10.0-rc.2' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-latest
     permissions:
