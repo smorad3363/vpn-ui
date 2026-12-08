@@ -53,7 +53,7 @@ warn() { printf '%swarning:%s %s\n' "$B$YELLOW" "$R" "$*" >&2; }
 die()  { printf '%serror:%s %s\n'   "$B$RED" "$R" "$*" >&2; exit 1; }
 hr()   { printf '%s%s%s\n' "$D" "$(printf '%.0s-' {1..60})" "$R"; }
 
-RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.3}"
+RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.4}"
 if [[ -n "$RELEASE_TAG" ]]; then
     [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$ ]] || die "Invalid VPNUI_RELEASE tag."
     RELEASE_URL="https://github.com/$REPO/releases/download/$RELEASE_TAG"
@@ -389,7 +389,10 @@ if [[ "$MODE" == "update" ]]; then
             die "Custom DB location in $envfile; refusing automatic migration."
         fi
     done
-    if systemctl show "$upgrade_unit" -p Environment --value | grep -q 'VPNUI_DB_FOLDER='; then
+    unit_env=" $(systemctl show "$upgrade_unit" -p Environment --value) "
+    # Restoring onto a standard installation records its existing database directory.
+    unit_env="${unit_env//" VPNUI_DB_FOLDER=$DEST_DIR "/ }"
+    if [[ "$unit_env" == *VPNUI_DB_FOLDER=* ]]; then
         die "Custom DB location in service environment; refusing automatic migration."
     fi
     if [[ -n "$(systemctl show "$upgrade_unit" -p EnvironmentFiles --value)" ]]; then
