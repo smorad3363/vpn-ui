@@ -187,6 +187,15 @@ func TestPortableRecoveryRoundTripAndTamper(t *testing.T) {
 	if err := compact.omitInstalledFiles(); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"requests.jsonl", "stargate-ui.log", "requests.jsonl.history.sent.zip"} {
+		path := filepath.Join(tmp, name)
+		if err := os.WriteFile(path, []byte("existing history"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := compact.add(path, path, true); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var portable bytes.Buffer
 	if err := writeRecoveryZIP(&portable, compact); err != nil {
 		t.Fatal(err)
@@ -194,6 +203,11 @@ func TestPortableRecoveryRoundTripAndTamper(t *testing.T) {
 	lightRoot := t.TempDir()
 	if _, err := RestoreRecovery(&portable, nil, lightRoot, true); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{"requests.jsonl", "stargate-ui.log", "requests.jsonl.history.sent.zip"} {
+		if b, err := os.ReadFile(filepath.Join(lightRoot, tmp, name)); err != nil || string(b) != "existing history" {
+			t.Fatal(name, err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(lightRoot, exe)); !os.IsNotExist(err) {
 		t.Fatal("portable archive installed a panel executable")

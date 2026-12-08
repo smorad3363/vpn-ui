@@ -48,6 +48,10 @@
                 </template>
             </a-setting-list-item>
             <a-setting-list-item paddings="small">
+                <template #title>{{ i18n "pages.settings.tgRecoveryLogDays" }}</template>
+                <template #control><a-input-number :min="0" :max="3650" :precision="0" v-model="recovery.settings.logDays"></a-input-number></template>
+            </a-setting-list-item>
+            <a-setting-list-item paddings="small">
                 <template #title>{{ i18n "sales.diskLimit" }}</template>
                 <template #control>
                     <a-input-number :min="256" :max="16384" :precision="0" v-model="recovery.settings.limitMiB"></a-input-number>
@@ -87,16 +91,6 @@
                 <a-input type="text" v-model="allSetting.tgRunTime"></a-input>
             </template>
         </a-setting-list-item>
-        {{ if .root }}
-        <a-setting-list-item v-if="recovery.notifications" paddings="small">
-            <template #title>{{ i18n "pages.settings.tgBotRequestLogs" }}</template>
-            <template #control><a-switch v-model="recovery.notifications.requestLogs"></a-switch></template>
-        </a-setting-list-item>
-        <a-setting-list-item v-if="recovery.notifications" paddings="small">
-            <template #title>{{ i18n "pages.settings.tgBotTechnicalLogs" }}</template>
-            <template #control><a-switch v-model="recovery.notifications.technicalLogs"></a-switch></template>
-        </a-setting-list-item>
-        {{ end }}
         <a-setting-list-item paddings="small">
             <template #title>{{ i18n "pages.settings.tgNotifyLogin" }}</template>
             <template #description>{{ i18n "pages.settings.tgNotifyLoginDesc" }}</template>

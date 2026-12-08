@@ -289,6 +289,19 @@ func updateRecoveryDelivered(status *RecoveryStatus, chats []int64) error {
 			return err
 		}
 	}
+	if status.LastEvent > 0 {
+		prefs, err := RecoverySettings()
+		if err != nil {
+			return err
+		}
+		if prefs.LogDays > 0 {
+			cutoff := time.Now().Add(-time.Duration(prefs.LogDays) * 24 * time.Hour).UnixMilli()
+			err = database.GetDB().Where("id <= ? AND at < ? AND (action <> ? OR account_id NOT IN (SELECT account_id FROM sold_services))", status.LastEvent, cutoff, "reserve").Delete(&model.PanelEvent{}).Error
+			if err != nil {
+				return err
+			}
+		}
+	}
 	status.Delivered = time.Now().UTC()
 	return writeRecoveryStatus(dir, *status)
 }
@@ -323,7 +336,7 @@ func runPortableRecovery(ctx context.Context, create bool) {
 		_ = SetOperationalAlert("backup/local", 4, "Backup inventory could not be read")
 		return
 	}
-	if err := logger.MaintainRecoveryLogs(telegram.sendLogs, approved.TechnicalLogs); err != nil {
+	if err := logger.MaintainRecoveryLogs(settings.LogDays); err != nil {
 		_ = SetOperationalAlert("logs/space", 3, err.Error())
 	}
 	var retained []RecoveryStatus

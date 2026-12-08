@@ -40,11 +40,12 @@ const defaultRecoveryMinutes = 24 * 60
 const defaultRecoveryLimitMiB = 4096
 
 type RecoveryFile struct {
-	Name   string `json:"name"`
-	Path   string `json:"path"`
-	Mode   uint32 `json:"mode"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
+	Modified int64  `json:"modified,omitempty"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Mode     uint32 `json:"mode"`
+	Size     int64  `json:"size"`
+	SHA256   string `json:"sha256"`
 }
 
 type RecoveryInbound struct {
@@ -79,6 +80,7 @@ type RecoveryPart struct {
 }
 
 type RecoveryStatus struct {
+	LastEvent    int64                      `json:"lastEvent,omitempty"`
 	DisplayName  string                     `json:"displayName,omitempty"`
 	LogArchives  []string                   `json:"logArchives,omitempty"`
 	Id           string                     `json:"id"`
@@ -101,6 +103,7 @@ type RecoveryDelivery struct {
 }
 
 type RecoveryPreferences struct {
+	LogDays  int   `json:"logDays" form:"logDays"`
 	Minutes  int   `json:"minutes" form:"minutes"`
 	LimitMiB int64 `json:"limitMiB" form:"limitMiB"`
 }
@@ -132,6 +135,9 @@ func RecoverySettings() (RecoveryPreferences, error) {
 }
 
 func (preferences RecoveryPreferences) validate() error {
+	if preferences.LogDays < 0 || preferences.LogDays > 3650 {
+		return errors.New("invalid log retention days")
+	}
 	if preferences.Minutes < 1 || preferences.Minutes > 7*24*60 ||
 		preferences.LimitMiB < 256 || preferences.LimitMiB > 16384 {
 		return errors.New("invalid backup interval or disk limit")
@@ -618,24 +624,31 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient *age.X25519Rec
 	status := RecoveryStatus{Id: id, Created: inv.manifest.Created, ZIP: recipient == nil}
 	if recipient == nil {
 		inv.manifest.Format = 2
-		approved, err := loadZIPTelegramSettings()
+		logs, err := os.MkdirTemp(dir, ".log-snapshot-")
 		if err != nil {
 			return status, err
 		}
-		if approved.RequestLogs || approved.TechnicalLogs {
-			archives, err := logger.BackupLogArchives(approved.RequestLogs, approved.TechnicalLogs)
-			if err != nil {
+		defer os.RemoveAll(logs)
+		snapshots, err := logger.SnapshotRecoveryLogs(logs)
+		if err != nil {
+			return status, err
+		}
+		for _, item := range snapshots {
+			if err := inv.add(item.Source, item.Path, true); err != nil {
 				return status, err
 			}
-			for _, path := range archives {
-				if strings.HasSuffix(path, ".sent.zip") {
-					continue
-				}
-				if err := inv.add(path, path, true); err != nil {
-					return status, err
-				}
-				status.LogArchives = append(status.LogArchives, path)
+			inv.manifest.Files[len(inv.manifest.Files)-1].Modified = item.Modified.UnixNano()
+			if strings.HasSuffix(item.Path, ".zip") && !strings.HasSuffix(item.Path, ".sent.zip") {
+				status.LogArchives = append(status.LogArchives, item.Path)
 			}
+		}
+		conn, err := sql.Open("sqlite3", snap+"?mode=ro")
+		if err != nil {
+			return status, err
+		}
+		err = conn.QueryRow("SELECT COALESCE(MAX(id),0) FROM panel_events").Scan(&status.LastEvent)
+		if err = errors.Join(err, conn.Close()); err != nil {
+			return status, err
 		}
 		if err := inv.omitInstalledFiles(); err != nil {
 			return status, err
@@ -978,6 +991,12 @@ func restoreRecovery(input io.Reader, identity age.Identity, root string, apply,
 		err = errors.Join(err, src.Close(), out.Chmod(os.FileMode(file.Mode)), out.Sync(), out.Close())
 		if err != nil {
 			return manifest, err
+		}
+		if file.Modified > 0 {
+			stamp := time.Unix(0, file.Modified)
+			if err := dest.Chtimes(local, stamp, stamp); err != nil {
+				return manifest, err
+			}
 		}
 	}
 	for path, target := range manifest.ActiveCertificates {

@@ -54,6 +54,8 @@ func TestRotatingLogKeepsHistoryAcrossReopen(t *testing.T) {
 }
 
 func TestAPIAuditWindowSurvivesUploadAndSizePressure(t *testing.T) {
+	configuredLogDays.Store(30)
+	defer configuredLogDays.Store(0)
 	l := &rotatingLog{dir: t.TempDir(), name: "requests.jsonl", budget: 1}
 	for _, tc := range []struct {
 		name string
@@ -73,6 +75,34 @@ func TestAPIAuditWindowSurvivesUploadAndSizePressure(t *testing.T) {
 		}
 		if _, err := os.Stat(path); (err == nil) != tc.keep {
 			t.Fatalf("%s: %v", tc.name, err)
+		}
+	}
+}
+
+func TestLogSnapshotKeepsActiveAndPreviouslyUploadedHistory(t *testing.T) {
+	l := &rotatingLog{dir: t.TempDir(), name: "requests.jsonl", budget: 1}
+	old := l.path() + ".old.sent.zip"
+	for _, p := range []string{old, l.path()} {
+		if err := os.WriteFile(p, []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ago := time.Now().Add(-90 * 24 * time.Hour)
+	os.Chtimes(old, ago, ago)
+	if err := l.prune(0); err != nil {
+		t.Fatal(err)
+	}
+	files, err := l.snapshotLogs(t.TempDir())
+	if err != nil || len(files) != 2 {
+		t.Fatal(files, err)
+	}
+	if err := os.WriteFile(l.path(), []byte("updated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f.Source)
+		if err != nil || string(b) != "original" {
+			t.Fatal(f.Path, err)
 		}
 	}
 }

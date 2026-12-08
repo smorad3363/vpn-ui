@@ -20,6 +20,8 @@ import (
 
 const retention = 30 * 24 * time.Hour
 
+var configuredLogDays atomic.Int64
+
 // The active files and their sealed archives share a single configured budget.
 func logBudget() int64 {
 	if mb, err := strconv.ParseInt(os.Getenv("VPNUI_LOG_LIMIT_MB"), 10, 64); err == nil && mb >= 8 && mb <= 16384 {
@@ -38,7 +40,6 @@ type rotatingLog struct {
 	nextPrune  time.Time
 	nextRotate time.Time
 	dropped    atomic.Int64
-	preserve   atomic.Bool
 }
 
 func (l *rotatingLog) chunkLimit() int64 {
@@ -124,7 +125,7 @@ func (l *rotatingLog) rotate() error {
 	if err := l.prune(l.budget / 4); err != nil {
 		return err
 	}
-	if l.size > l.budget/2 {
+	if l.size > l.budget/2 && l.name != "requests.jsonl" && l.name != logFileName {
 		// An unbounded file from a previous installation cannot fit in the budget.
 		if err := l.file.Truncate(0); err != nil {
 			return err
@@ -188,11 +189,12 @@ func (l *rotatingLog) prune(headroom int64) error {
 		if err != nil {
 			return err
 		}
-		if !strings.HasSuffix(path, ".sent.zip") && l.preserve.Load() {
-			continue
-		}
-		// Keep the full audit window, including archives already delivered to Telegram.
-		if (l.name == "requests.jsonl" || total <= l.budget) && time.Since(stat.ModTime()) < retention {
+		if l.name == "requests.jsonl" || l.name == logFileName {
+			days := configuredLogDays.Load()
+			if days == 0 || !strings.HasSuffix(path, ".sent.zip") || time.Since(stat.ModTime()) < time.Duration(days)*24*time.Hour {
+				continue
+			}
+		} else if total <= l.budget && time.Since(stat.ModTime()) < retention {
 			continue
 		}
 		if err := os.Remove(path); err != nil {
@@ -303,24 +305,65 @@ func RequestArchives() ([]string, error) {
 	return filepath.Glob(l.path() + ".*.zip")
 }
 
-func BackupLogArchives(requests, technical bool) ([]string, error) {
-	var paths []string
-	for _, item := range []struct {
-		enabled bool
-		l       *rotatingLog
-	}{{requests, apiLog()}, {technical, logFile}} {
-		if !item.enabled || item.l == nil {
+type RecoveryLog struct {
+	Source, Path string
+	Modified     time.Time
+}
+
+// Copy active files under the writer lock. Sealed archives are immutable.
+func SnapshotRecoveryLogs(dir string) ([]RecoveryLog, error) {
+	var files []RecoveryLog
+	for _, l := range []*rotatingLog{apiLog(), logFile} {
+		if l == nil {
 			continue
 		}
-		item.l.mu.Lock()
-		entries, err := filepath.Glob(item.l.path() + ".*.zip")
-		item.l.mu.Unlock()
+		items, err := l.snapshotLogs(dir)
 		if err != nil {
 			return nil, err
 		}
-		paths = append(paths, entries...)
+		files = append(files, items...)
 	}
-	return paths, nil
+	return files, nil
+}
+
+func (l *rotatingLog) snapshotLogs(dir string) ([]RecoveryLog, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	archives, err := filepath.Glob(l.path() + ".*.zip")
+	if err != nil {
+		return nil, err
+	}
+	var files []RecoveryLog
+	for _, p := range append(archives, l.path()) {
+		info, err := os.Lstat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, errors.New("unexpected log file type")
+		}
+		target := filepath.Join(dir, filepath.Base(p))
+		if p == l.path() || os.Link(p, target) != nil {
+			input, err := os.Open(p)
+			if err != nil {
+				return nil, err
+			}
+			output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			if err != nil {
+				input.Close()
+				return nil, err
+			}
+			_, err = io.Copy(output, input)
+			if err = errors.Join(err, input.Close(), output.Close()); err != nil {
+				return nil, err
+			}
+		}
+		files = append(files, RecoveryLog{Source: target, Path: p, Modified: info.ModTime()})
+	}
+	return files, nil
 }
 
 func MarkBackupLogSent(path string) error {
@@ -341,12 +384,9 @@ func markLogSent(l *rotatingLog, path string) error {
 }
 
 // MaintainRecoveryLogs also seals a quiet log at the day boundary.
-func MaintainRecoveryLogs(archiveRequests, archiveTechnical bool) error {
+func MaintainRecoveryLogs(days int) error {
+	configuredLogDays.Store(int64(days))
 	request := apiLog()
-	request.preserve.Store(archiveRequests)
-	if logFile != nil {
-		logFile.preserve.Store(archiveTechnical)
-	}
 	for _, l := range []*rotatingLog{request, logFile} {
 		if l == nil {
 			continue

@@ -820,7 +820,7 @@
 "tgRecoveryQueued" = "Backup request queued. Refresh to see the delivery status."
 "tgRecoveryPending" = "Waiting for Telegram delivery"
 "tgBotReport" = "Periodic reports"
-"tgBotTechnicalLogs" = "Include archived panel diagnostic logs in backup"
+"tgRecoveryLogDays" = "Keep logs on the server for this many days (0 keeps them indefinitely)"
 "tgBotRequestLogs" = "Send archived API logs"
 "tgExpiryReminders" = "Account expiry reminders"
 "tgNotifyLogin" = "Login Notification"

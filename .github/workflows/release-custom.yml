@@ -102,7 +102,7 @@ jobs:
           notes="$RUNNER_TEMP/release-notes.md"
           cat >"$notes" <<'NOTES'
           - Portable compressed backups preserve client identities and certificates without bundling the panel executable. Restore onto an installed panel with recovery restore --installed --bundle FILE.
-          - Group large Telegram backups by host and Tehran time. Expire delivered copies after a day and include sealed request logs when enabled.
+          - Group large Telegram backups by host and Tehran time. Expire delivered copies after a day and include current and archived logs in every backup. Log retention is independently configurable (default: keep indefinitely).
 
           ### Install or upgrade on Linux amd64
 
