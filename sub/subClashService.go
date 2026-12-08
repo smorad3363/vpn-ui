@@ -110,6 +110,8 @@ func (s *SubClashService) GetClash(subId string, host string) (string, string, e
 }
 
 func (s *SubClashService) getProxies(inbound *model.Inbound, client model.Client, host string) []map[string]any {
+	inbound = withSalesEndpoint(inbound, client.Email)
+	host = service.SalesEndpoint(inbound.Id, client.Email, host)
 	// wg-c/awg carry key material and emit one proxy per device x endpoint, not the
 	// stream/externalProxy shape the rest of the protocols use.
 	switch inbound.Protocol {

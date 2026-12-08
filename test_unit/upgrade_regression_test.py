@@ -63,7 +63,16 @@ int main(int argc, char **argv) {
         self.script.write_text(script)
         executable(self.mock / "curl", r'''#!/bin/bash
 set -eu
-if [[ "$*" == *releases/latest/download/* ]] && [[ "$*" != *" -I"* && "$*" != *"-fsIL"* ]]; then
+if [[ "$*" == */SHA256SUMS* ]]; then
+    if [[ "${TEST_BAD_CHECKSUM:-0}" == "1" ]]; then
+        printf '%064d  stargate-ui-amd64\n' 0
+    else
+        sha256sum "$TEST_NEW" | awk '{ print $1 "  stargate-ui-amd64" }'
+    fi
+    exit 0
+fi
+if [[ "$*" == *releases/latest/download/* || "$*" == *releases/download/*/stargate-ui-amd64* ]] &&
+   [[ "$*" != *" -I"* && "$*" != *"-fsIL"* ]]; then
     while (( $# )); do
         if [[ "$1" == "-o" ]]; then cp "$TEST_NEW" "$2"; exit; fi
         shift
@@ -102,9 +111,11 @@ esac
             TEST_DB=str(self.db), TEST_STATE=str(self.state), TEST_TRACE=str(self.trace),
             REQUIRE_EXISTING="1", NO_COLOR="1")
         self.env.pop("VPNUI_DB_FOLDER", None)
+        self.env.pop("VPNUI_RELEASE", None)
 
-    def deploy(self, fail=False):
-        result = subprocess.run(["bash", str(self.script)], env=dict(self.env, FAIL_NEW=str(int(fail))),
+    def deploy(self, fail=False, **variables):
+        result = subprocess.run(["bash", str(self.script)],
+                                env=dict(self.env, FAIL_NEW=str(int(fail)), **variables),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         return result
 
@@ -118,6 +129,7 @@ esac
         self.assertEqual((snapshot / "database").read_bytes(), self.original_db)
         self.assertEqual((snapshot / "binary").read_bytes(), self.original_bin)
         self.assertEqual(self.state.read_text().strip(), "active")
+        self.assertIn("release: v1.10.0-rc.8-ui.3", r.stdout)
 
     def test_failed_upgrade_restores_previous_database_and_binary(self):
         r = self.deploy(fail=True)
@@ -133,6 +145,20 @@ esac
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("stop ", self.trace.read_text())
         self.assertEqual(self.bin.read_bytes(), self.original_bin)
+
+    def test_pinned_release_checks_the_binary(self):
+        r = self.deploy(VPNUI_RELEASE="v1.10.0-rc.2")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.bin.read_bytes(), self.new.read_bytes())
+        self.assertIn("release: v1.10.0-rc.2", r.stdout)
+
+    def test_pinned_checksum_failure_preserves_the_installed_version(self):
+        r = self.deploy(VPNUI_RELEASE="v1.10.0-rc.2", TEST_BAD_CHECKSUM="1")
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("Release checksum mismatch", r.stdout)
+        self.assertEqual(self.bin.read_bytes(), self.original_bin)
+        self.assertEqual(self.db.read_bytes(), self.original_db)
+        self.assertNotIn("stop ", self.trace.read_text())
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

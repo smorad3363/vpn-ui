@@ -101,7 +101,7 @@ This fork extends the upstream STARGATE-UI with additional account automation, s
 
 ### Fresh installation
 
-Run the installer on amd64 Linux with systemd. It downloads the verified release selected by the main installer and checks its SHA-256 before changing the service.
+Run the installer on amd64 Linux with systemd. It downloads the verified release selected by the main installer and checks its SHA-256 before changing the service. The current default is `v1.10.0-rc.8-ui.3`, which includes the responsive Clients UI and subscription-page asset fix. To select the previous release explicitly, run the same installer with `sudo env VPNUI_RELEASE=v1.10.0-rc.8 bash`.
 
 ```bash
 curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
@@ -328,3 +328,22 @@ The existing upstream and Stargate donation addresses shown in the panel are lis
 🔹BTC: ```bc1qyde5v9v8csenvwvardpr66u6pzlal4652kqvmv```
 
 🔹ETH: ```0x068e3F9B46ffB7449E5b761764ebe2C3fA8A3292```
+
+## Release candidate and portable recovery
+
+The [install command](#installing-the-panel) selects the verified release pinned by the main installer. Older release tags remain available for rollback. The installer verifies the asset SHA-256 before changing the service.
+
+An in-place installation takes a pre-upgrade database and binary snapshot. Use that snapshot if rolling back after the new billing features have been used.
+
+Under **Panel settings → Telegram Bot**, enable the bot and save its token and private admin chat IDs. The panel queues the first full backup after you save these settings. Set the interval in minutes in **Full backup**. Periodic reports, archived API logs, login notifications and expiry reminders have separate controls.
+
+The portable ZIP stores the database, protocol identities, certificate files and custom assets. Installed copies matching the bundled software are omitted. Telegram uses host and Tehran time in filenames, grouped 45 MiB parts for larger backups, and a final parts manifest. Delivered recovery copies expire after 24 hours. Every ZIP includes the retained API and diagnostic archives and a consistent copy of each active log. Admin activity is included in the database. Set log retention in Telegram backup settings (0 keeps logs indefinitely). Acknowledged backup ZIPs have an independent 24-hour lifetime.
+
+On a blank server, verify a complete bundle or the downloaded parts beside their manifest before installing any panel data. A verified manifest lists addresses and listeners that may need matching network configuration. Keep each customer's public hostname, port and TLS or VPN identity when moving DNS or an external tunnel.
+
+```bash
+./stargate-ui recovery restore --bundle recovery.zip
+sudo ./stargate-ui recovery restore --bundle recovery.zip --installed
+```
+
+For a multipart download, pass its `.parts.json` file as the bundle. To restore an older encrypted archive, provide its key with `--identity`. The first command verifies the archive without writing to the destination. The second restores the original file paths and prepares and starts the active protocols. Existing target files cause the restore to stop. External DNS, tunnels, firewall rules and certificates tied to a previous IP need the corresponding host configuration.

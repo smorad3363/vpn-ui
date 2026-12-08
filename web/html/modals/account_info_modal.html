@@ -21,7 +21,7 @@
 <a-modal id="account-info-modal" v-model="accountInfoModal.visible"
   :title='accountInfoModal.row ? accountInfoModal.row.email : "{{ i18n "pages.clients.accountInfo" }}"'
   :closable="true" :mask-closable="true" :class="themeSwitcher.currentTheme"
-  :footer="null" :width="1000">
+  :footer="null" :width="1000" wrap-class-name="bo-client-account-dialog">
   <div class="ai-dos" v-if="accountInfoModal.row">
 
     <!-- ============ the account, pinned ============ -->
@@ -142,6 +142,9 @@
         </div>
 
         <div class="ai-item-b" v-if="accountInfoModal.open === m.record.id">
+          <div class="ai-btns" v-if="m.record.isOpenvpn">
+            <openvpn-download :record="m.record" :email="m.client.email"></openvpn-download>
+          </div>
           <a-spin :spinning="!!accountInfoModal.loading[m.record.id]">
             <div v-if="cardsFor(m.record.id).length === 0 && !accountInfoModal.loading[m.record.id]"
               class="ai-none">{{ i18n "pages.clients.nothingToHandOver" }}</div>
@@ -184,7 +187,9 @@
                 </div>
                 <div class="ai-kv" v-if="card.password && !card.hideUserPass">
                   <span class="k">{{ i18n "password" }}</span>
-                  <span class="v mono">[[ card.password ]]</span>
+                  <span class="v mono">[[ revealPassword === card ? card.password : '••••••••' ]]</span>
+                  <a-button size="small" :icon="revealPassword === card ? 'eye-invisible' : 'eye'" aria-label='{{ i18n "password" }}' @click="revealPassword = revealPassword === card ? null : card"></a-button>
+                  <a-button size="small" icon="copy" aria-label='{{ i18n "copy" }}' @click="copy(card.password)"></a-button>
                 </div>
                 <div class="ai-kv" v-if="card.uuid">
                   <span class="k">ID</span><span class="v mono">[[ card.uuid ]]</span>
@@ -281,6 +286,11 @@
       // The owning page. Every lookup here (inbounds, stats, exports) belongs to it.
       app: null,
       exporting: '',
+      revealPassword: null,
+    },
+    watch: {
+      'accountInfoModal.visible'() { this.revealPassword = null; },
+      'accountInfoModal.open'() { this.revealPassword = null; },
     },
     computed: {
       row() { return this.accountInfoModal.row; },

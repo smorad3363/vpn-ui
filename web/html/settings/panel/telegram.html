@@ -1,6 +1,7 @@
 {{define "settings/panel/telegram"}}
-<a-collapse default-active-key="1">
+<a-collapse :default-active-key="telegramBackupLink ? ['1', '5'] : ['1']">
     <a-collapse-panel key="1" header='{{ i18n "pages.xray.generalConfigs"}}'>
+        {{ if .root }}
         <a-setting-list-item paddings="small">
             <template #title>{{ i18n "pages.settings.telegramBotEnable" }}</template>
             <template #description>{{ i18n "pages.settings.telegramBotEnableDesc" }}</template>
@@ -12,7 +13,7 @@
             <template #title>{{ i18n "pages.settings.telegramToken"}}</template>
             <template #description>{{ i18n "pages.settings.telegramTokenDesc"}}</template>
             <template #control>
-                <a-input type="text" v-model="allSetting.tgBotToken"></a-input>
+                <a-input-password v-model="allSetting.tgBotToken"></a-input-password>
             </template>
         </a-setting-list-item>
         <a-setting-list-item paddings="small">
@@ -22,6 +23,15 @@
                 <a-input type="text" v-model="allSetting.tgBotChatId"></a-input>
             </template>
         </a-setting-list-item>
+        <a-setting-list-item v-if="recovery.settings" paddings="small">
+            <template #title>Backup Name</template>
+            <template #description>Optional. Leave empty to use the server hostname. Use Latin letters, numbers, hyphens or underscores.</template>
+            <template #control>
+                <a-input v-model="recovery.settings.backupName" :max-length="40" placeholder="Default (hostname)"></a-input>
+                <a-button type="primary" size="small" :disabled="recovery.busy" @click="saveRecoverySettings">{{ i18n "save" }}</a-button>
+            </template>
+        </a-setting-list-item>
+        {{ end }}
         <a-setting-list-item paddings="small">
             <template #title>{{ i18n "pages.settings.telegramBotLanguage"}}</template>
             <template #control>
@@ -35,19 +45,69 @@
             </template>
         </a-setting-list-item>
     </a-collapse-panel>
+    {{ if .root }}
+    <a-collapse-panel key="5" header='{{ i18n "pages.settings.tgRecovery" }}'>
+        <p>{{ i18n "pages.settings.tgRecoveryDesc" }}</p>
+        <div v-if="recovery.settings">
+            <a-setting-list-item paddings="small">
+                <template #title>{{ i18n "pages.settings.tgRecoveryMinutes" }}</template>
+                <template #control>
+                    <a-input-number :min="1" :max="10080" :precision="0" v-model="recovery.settings.minutes"></a-input-number>
+                </template>
+            </a-setting-list-item>
+            <a-setting-list-item paddings="small">
+                <template #title>{{ i18n "pages.settings.tgRecoveryLogDays" }}</template>
+                <template #control><a-input-number :min="0" :max="3650" :precision="0" v-model="recovery.settings.logDays"></a-input-number></template>
+            </a-setting-list-item>
+            <a-setting-list-item paddings="small">
+                <template #title>{{ i18n "sales.diskLimit" }}</template>
+                <template #control>
+                    <a-input-number :min="256" :max="16384" :precision="0" v-model="recovery.settings.limitMiB"></a-input-number>
+                </template>
+            </a-setting-list-item>
+            <a-space wrap>
+                <a-button type="primary" :disabled="recovery.busy" @click="saveRecoverySettings">{{ i18n "save" }}</a-button>
+                <a-button :disabled="recovery.busy" @click="runRecovery(true)">{{ i18n "sales.backupNow" }}</a-button>
+                <a-button :disabled="recovery.busy" @click="runRecovery(false)">{{ i18n "sales.retry" }}</a-button>
+                <a-button :disabled="recovery.busy" @click="loadRecovery">{{ i18n "sales.refresh" }}</a-button>
+            </a-space>
+            <div class="mt-2">
+                <label for="recovery-restore-files">{{ i18n "pages.settings.recoveryRestoreFiles" }}</label>
+                <input id="recovery-restore-files" ref="recoveryRestoreFiles" type="file" multiple
+                    :disabled="recovery.busy" @change="recovery.uploadFiles = Array.from($event.target.files)">
+                <a-button :disabled="!recovery.uploadFiles.length || recovery.busy" @click="restoreRecovery">
+                    {{ i18n "pages.settings.recoveryRestoreButton" }}
+                </a-button>
+                <a-alert v-if="recovery.restore && recovery.restore.state" :type="recovery.restore.state === 'failed' ? 'error' : 'info'"
+                    :message="recovery.restore.message || recovery.restore.state"
+                    :description="recovery.restore.at ? recoveryDate(recovery.restore.at) : ''"></a-alert>
+            </div>
+            <a-alert v-if="recovery.queued" type="info" message='{{ i18n "pages.settings.tgRecoveryQueued" }}'></a-alert>
+            <a-list v-if="recovery.bundles.length" size="small" :data-source="recovery.bundles">
+                <a-list-item slot="renderItem" slot-scope="backup">
+                    <a slot="actions" :href="recoveryDownloadURL(backup.id)">{{ i18n "download" }}</a>
+                    <a-list-item-meta :title="backup.id" :description="recoveryDate(backup.created)"></a-list-item-meta>
+                    <span v-if="backup.delivered && !backup.delivered.startsWith('0001')">
+                        {{ i18n "sales.delivered" }} <span v-text="recoveryDate(backup.delivered)"></span>
+                    </span>
+                    <span v-else-if="backup.zip">{{ i18n "pages.settings.tgRecoveryPending" }}</span>
+                </a-list-item>
+            </a-list>
+        </div>
+    </a-collapse-panel>
+    {{ end }}
     <a-collapse-panel key="2" header='{{ i18n "pages.settings.notifications" }}'>
+        {{ if .root }}
+        <a-setting-list-item v-if="recovery.notifications" paddings="small">
+            <template #title>{{ i18n "pages.settings.tgBotReport" }}</template>
+            <template #control><a-switch v-model="recovery.notifications.report"></a-switch></template>
+        </a-setting-list-item>
+        {{ end }}
         <a-setting-list-item paddings="small">
             <template #title>{{ i18n "pages.settings.telegramNotifyTime"}}</template>
             <template #description>{{ i18n "pages.settings.telegramNotifyTimeDesc"}}</template>
             <template #control>
                 <a-input type="text" v-model="allSetting.tgRunTime"></a-input>
-            </template>
-        </a-setting-list-item>
-        <a-setting-list-item paddings="small">
-            <template #title>{{ i18n "pages.settings.tgNotifyBackup" }}</template>
-            <template #description>{{ i18n "pages.settings.tgNotifyBackupDesc" }}</template>
-            <template #control>
-                <a-switch v-model="allSetting.tgBotBackup"></a-switch>
             </template>
         </a-setting-list-item>
         <a-setting-list-item paddings="small">
@@ -57,6 +117,12 @@
                 <a-switch v-model="allSetting.tgBotLoginNotify"></a-switch>
             </template>
         </a-setting-list-item>
+        {{ if .root }}
+        <a-setting-list-item v-if="recovery.notifications" paddings="small">
+            <template #title>{{ i18n "pages.settings.tgExpiryReminders" }}</template>
+            <template #control><a-switch v-model="recovery.notifications.expiryReminders"></a-switch></template>
+        </a-setting-list-item>
+        {{ end }}
         <a-setting-list-item paddings="small">
             <template #title>Expiry reminder schedule</template>
             <template #description>How often the panel checks customer expiry reminders. Example: @every 10m</template>
@@ -166,6 +232,7 @@
             <template #control><a-tag color="blue">/whatsapp/webhook</a-tag></template>
         </a-setting-list-item>
     </a-collapse-panel>
+    {{ if .root }}
     <a-collapse-panel key="3" header='{{ i18n "pages.settings.proxyAndServer" }}'>
         <a-setting-list-item paddings="small">
             <template #title>{{ i18n "pages.settings.telegramProxy"}}</template>
@@ -184,5 +251,6 @@
             </template>
         </a-setting-list-item>
     </a-collapse-panel>
+    {{ end }}
 </a-collapse>
 {{end}}

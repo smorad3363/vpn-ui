@@ -678,10 +678,8 @@
 
     // The account's own credential columns, and which protocols read each one.
     //
-    // This list IS the schema (see model.Account): uuid, password, vpn_username,
-    // auth, secret, naive_username. Not a per-protocol view of them, because
-    // there is no per-protocol storage - trojan, shadowsocks, anytls and all
-    // seven credential VPNs genuinely share one password column.
+    // See model.Account for the corresponding columns. Trojan, Shadowsocks,
+    // AnyTLS and the credential-based VPN protocols share one password column.
     //
     // `identity` marks the field a protocol is ADDRESSED by (clientIdentityKey in
     // web/service/inbound.go): the write is refused outright if that one is blank.
@@ -698,20 +696,20 @@
     credentialFields: [
       { key: 'id', label: '{{ i18n "pages.clients.uuid" }}',
         protocols: ['vmess', 'vless', 'tuic'], identity: ['vmess', 'vless', 'tuic'] },
+      { key: 'vpnUsername', label: '{{ i18n "pages.clients.vpnUsername" }}',
+        protocols: ['l2tp', 'pptp', 'openvpn', 'openconnect', 'sstp', 'ikev2', 'ssh'],
+        identity: ['ssh'] },
+      { key: 'naiveUsername', label: '{{ i18n "pages.clients.naiveUsername" }}',
+        protocols: ['naive'], identity: [] },
       { key: 'password', label: '{{ i18n "password" }}',
         protocols: ['trojan', 'shadowsocks', 'anytls', 'naive', 'tuic', 'l2tp', 'pptp',
                     'openvpn', 'openconnect', 'sstp', 'ikev2', 'ssh'],
         identity: ['trojan', 'anytls', 'naive', 'l2tp', 'pptp', 'openvpn',
                    'openconnect', 'sstp', 'ikev2'] },
-      { key: 'vpnUsername', label: '{{ i18n "pages.clients.vpnUsername" }}',
-        protocols: ['l2tp', 'pptp', 'openvpn', 'openconnect', 'sstp', 'ikev2', 'ssh'],
-        identity: ['ssh'] },
       { key: 'auth', label: '{{ i18n "pages.clients.auth" }}',
         protocols: ['hysteria', 'hysteria2'], identity: ['hysteria', 'hysteria2'] },
       { key: 'secret', label: '{{ i18n "pages.clients.secret" }}',
         protocols: ['mtproto'], identity: [], mintIfBlank: true },
-      { key: 'naiveUsername', label: '{{ i18n "pages.clients.naiveUsername" }}',
-        protocols: ['naive'], identity: [] },
     ],
 
     // The ad tag is credential-shaped and gated the same way, but it is not an entry

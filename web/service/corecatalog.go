@@ -126,7 +126,7 @@ var coreCatalog = []coreSpec{
 	},
 	{
 		name: "openvpn", title: "OpenVPN", backend: "OpenVPN",
-		desc:       "OpenVPN over TCP and UDP with downloadable .ovpn profiles",
+		desc:       "OpenVPN over TCP with downloadable .ovpn profiles",
 		usesRadius: true,
 		modules:    []string{"tun"},
 		daemons:    []string{"openvpn"},

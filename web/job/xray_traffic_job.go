@@ -269,12 +269,15 @@ func (j *XrayTrafficJob) Run() {
 
 	// Skip DB update if no traffic to process
 	if len(traffics) == 0 && len(clientTraffics) == 0 {
+		j.settleSales()
 		return
 	}
 
 	err, needRestart0, l2tpDisabledEmails, pptpDisabledEmails, ovpnDisabledEmails := j.inboundService.AddTraffic(traffics, clientTraffics)
 	if err != nil {
 		logger.Warning("add inbound traffic failed:", err)
+	} else {
+		j.settleSales()
 	}
 	// Republish the speed limit sidecar now that AddTraffic has committed: this is the
 	// only point in the tick where every protocol's bytes have landed, so it is the
@@ -469,5 +472,34 @@ func (j *XrayTrafficJob) broadcastTrafficScoped(
 			"onlineMemberships": myMemberships,
 			"lastOnlineMap":     myLastOnline,
 		})
+	}
+}
+
+func (j *XrayTrafficJob) settleSales() {
+	touched, err := (service.SalesService{}).SettleTraffic()
+	if err != nil {
+		logger.Warning("service accounting tick failed:", err)
+		return
+	}
+	if len(touched) == 0 {
+		return
+	}
+	j.xrayService.SetToNeedRestart()
+	j.l2tpService.KillDisabledSessions()
+	j.pptpService.KillDisabledSessions()
+	j.openvpnService.KillDisabledSessions()
+	j.ocservService.KillDisabledSessions()
+	j.sstpService.KillDisabledSessions()
+	j.ikev2Service.KillDisabledSessions()
+	j.sshService.KillDisabledSessions()
+	j.mtprotoService.KillDisabledSessions()
+	if err := j.wgcService.GenerateAllConfigs(); err != nil {
+		logger.Warning("applying WireGuard service accounting:", err)
+	}
+	if err := j.awgService.GenerateAllConfigs(); err != nil {
+		logger.Warning("applying AmneziaWG service accounting:", err)
+	}
+	if err := j.greService.GenerateAllConfigs(); err != nil {
+		logger.Warning("applying GRE service accounting:", err)
 	}
 }

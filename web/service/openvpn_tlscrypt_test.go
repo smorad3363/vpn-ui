@@ -26,7 +26,7 @@ func TestOpenVpnClientConfigOmitsTlsCryptWhenDisabled(t *testing.T) {
 	in := ovpnInboundFor(`{"udpEnable":true,"tcpEnable":false,"tlsCryptEnable":false,` +
 		`"caCert":"` + strings.ReplaceAll(ovpnTestCA, "\n", `\n`) + `"}`)
 
-	cfg, err := s.GenerateClientConfig(in, "udp", "vpn.example")
+	cfg, err := s.GenerateClientConfig(in, "tcp", "vpn.example")
 	if err != nil {
 		t.Fatalf("a profile with tls-crypt switched off must still generate: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestOpenVpnClientConfigRequiresTlsCryptWhenEnabled(t *testing.T) {
 	in := ovpnInboundFor(`{"udpEnable":true,"tcpEnable":false,"tlsCryptEnable":true,` +
 		`"caCert":"` + strings.ReplaceAll(ovpnTestCA, "\n", `\n`) + `"}`)
 
-	_, err := s.GenerateClientConfig(in, "udp", "vpn.example")
+	_, err := s.GenerateClientConfig(in, "tcp", "vpn.example")
 	if err == nil {
 		t.Fatal("tls-crypt is on with no key, so the profile must be refused rather than shipped empty")
 	}
@@ -64,7 +64,7 @@ func TestOpenVpnClientConfigTreatsAbsentToggleAsEnabled(t *testing.T) {
 		`"caCert":"` + strings.ReplaceAll(ovpnTestCA, "\n", `\n`) + `",` +
 		`"tlsCrypt":"` + strings.ReplaceAll(ovpnTestTC, "\n", `\n`) + `"}`)
 
-	cfg, err := s.GenerateClientConfig(in, "udp", "vpn.example")
+	cfg, err := s.GenerateClientConfig(in, "tcp", "vpn.example")
 	if err != nil {
 		t.Fatalf("a legacy inbound must keep generating: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestOpenVpnClientConfigWritesFriendlyName(t *testing.T) {
 		`"friendlyName":"My Office VPN",` +
 		`"caCert":"` + strings.ReplaceAll(ovpnTestCA, "\n", `\n`) + `"}`)
 
-	cfg, err := s.GenerateClientConfig(in, "udp", "vpn.example")
+	cfg, err := s.GenerateClientConfig(in, "tcp", "vpn.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestOpenVpnClientConfigOmitsAnEmptyFriendlyName(t *testing.T) {
 	in := ovpnInboundFor(`{"udpEnable":true,"tcpEnable":false,"tlsCryptEnable":false,"friendlyName":"   ",` +
 		`"caCert":"` + strings.ReplaceAll(ovpnTestCA, "\n", `\n`) + `"}`)
 
-	cfg, err := s.GenerateClientConfig(in, "udp", "vpn.example")
+	cfg, err := s.GenerateClientConfig(in, "tcp", "vpn.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestOpenVpnServerConfigOmitsTlsCryptWithNoKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := s.buildServerConfig(in, settings, "udp", 1195, "/usr/local/bin/stargate-ui")
+	cfg := s.buildServerConfig(in, settings, "tcp", 1195, "/usr/local/bin/stargate-ui")
 	for _, line := range strings.Split(cfg, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "tls-crypt") {
 			t.Errorf("server config carries %q with no key to point it at", line)

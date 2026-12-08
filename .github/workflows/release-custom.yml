@@ -1,14 +1,16 @@
-name: Validate replacement and publish
+name: Verify panel and build release
 on:
   push:
     branches:
-      - replace/stargate-independent
-      - main
+      - codex/vpn-ui-1.10.0
+      - release/v1.10.0-rc.8
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: stargate-release-${{ github.ref }}
+  group: panel-verify-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -21,39 +23,117 @@ jobs:
         with:
           go-version: '1.27.0'
           cache: true
-      - name: Validate source and original API contract
+      - name: Validate source and installers
         run: |
           set -euo pipefail
-          for script in deploy.sh build.sh build/core/build.sh stargate-ui.sh; do bash -n "$script"; done
+          for script in deploy.sh build.sh build/core/build.sh build/backend/build.sh build/ci-dependencies.sh stargate-ui.sh; do bash -n "$script"; done
+          node --check web/assets/js/sales.js
+          node --check web/assets/js/panel-alerts.js
           test ! -f .gitmodules
           test -f third_party/Xray-core/go.mod
           test -f third_party/telemt/Cargo.toml
           if git ls-files --stage | grep '^160000 '; then exit 1; fi
-          base=280488c15314700f2607c00999c5710d2a78e95e
-          if [[ "$GITHUB_REF" == refs/heads/replace/stargate-independent ]]; then
-            git diff --exit-code "$base" HEAD -- web/controller web/session web/service sub ':!**/*_test.go' ':!web/service/panelupdate.go'
-            python3 -c 'import subprocess,pathlib; old=subprocess.check_output(["git","show","280488c15314700f2607c00999c5710d2a78e95e:web/web.go"]); assert pathlib.Path("web/web.go").read_bytes()==old.replace(b"sessions.Sessions(\x22stargate-ui\x22, store)",b"sessions.Sessions(sessionCookieName, store)")'
-          fi
+          test "$(git rev-parse v1.9.4.1^{commit})" = 66678e38f380f4f6121b8bea1dd7a32882854ac9
       - name: Upgrade and rollback regression
         run: sudo -n python3 test_unit/upgrade_regression_test.py
-      - name: Early compatibility and translation checks
-        env:
-          VPNUI_LOG_FOLDER: ${{ runner.temp }}/stargate-logs
+      - name: Compare legacy HTTP API to the published source
+        run: bash test_unit/compare_legacy_api.sh v1.10.0-rc.1
+      - name: Test account exports
         run: |
-          mkdir -p "$VPNUI_LOG_FOLDER"
-          go test ./web ./web/controller ./sub ./web/service -run '^(TestTranslationsAreValidToml|TestTranslationKeyParity|TestVPNUICompatibleSessionCookie|TestDenyShapeMatchesRequestKind|TestGetSubsUsesExistingAccountAfterRenewalWithoutMigrationMarker|TestSshServerRejectsShell|TestLegacyInboundFormsCarryEveryField|TestDonateAddressesMatchReadme)$' -count=1
-      - name: Build full panel
-        run: ./build.sh --arch amd64
-      - name: Full regression suite
+          node test_unit/export_test/export.test.js
+          node test_unit/export_test/model.test.js
+          node test_unit/client_preview_test.js
+      - name: Compile the panel with the production build script
+        run: |
+          ./build.sh --quick --skip-bundle --arch amd64
+          test "$(build/out/stargate-ui-amd64 -v)" = "$(tr -d '[:space:]' < config/version)"
+      - name: Fast regression gate before expensive dependencies
         env:
-          VPNUI_LOG_FOLDER: ${{ runner.temp }}/stargate-logs
+          VPNUI_LOG_FOLDER: ${{ runner.temp }}/fast-panel-test-logs
           XRAY_LOCATION_ASSET: ${{ github.workspace }}/corebundle/core
         run: |
+          set -euo pipefail
+          mkdir -p "$VPNUI_LOG_FOLDER"
+          go test ./web/network -count=1
+          go test ./backend -count=10
+          go test ./web/controller -run 'TestAPIDetail|TestRequestAudit' -count=1
+      - name: Cache fingerprints
+        id: fingerprints
+        run: |
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          echo "go=$(go version | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore Xray core
+        id: core-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            corebundle/core/amd64/xray
+            .ci-cache/core.sha256
+          key: core-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fingerprints.outputs.go }}-${{ hashFiles('third_party/Xray-core/**', 'build/core/build.sh', 'build/lib/**', 'build/ci-dependencies.sh') }}
+      - name: Restore native daemon bundle
+        id: backend-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            backend/bin/amd64
+            .ci-cache/backend.sha256
+          key: native-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fingerprints.outputs.week }}-${{ hashFiles('build/backend/**', 'build/lib/**', 'third_party/telemt/**', 'build/ci-dependencies.sh') }}
+      - name: Restore geo assets
+        id: geo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            corebundle/core/*.dat
+            corebundle/core/geo.stamp
+            .ci-cache/geo.sha256
+          key: geo-v2-${{ runner.os }}-${{ steps.fingerprints.outputs.day }}-${{ hashFiles('build/core/build.sh') }}
+          restore-keys: |
+            geo-v2-${{ runner.os }}-
+      - name: Build or verify cached dependencies
+        run: bash build/ci-dependencies.sh
+      - name: Save validated Xray core
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            corebundle/core/amd64/xray
+            .ci-cache/core.sha256
+          key: ${{ steps.core-cache.outputs.cache-primary-key }}
+      - name: Save validated native bundle
+        if: steps.backend-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            backend/bin/amd64
+            .ci-cache/backend.sha256
+          key: ${{ steps.backend-cache.outputs.cache-primary-key }}
+      - name: Save validated geo assets
+        if: steps.geo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            corebundle/core/*.dat
+            corebundle/core/geo.stamp
+            .ci-cache/geo.sha256
+          key: ${{ steps.geo-cache.outputs.cache-primary-key }}
+      - name: Build full panel
+        run: |
+          set -euo pipefail
+          ./build.sh --skip-core --skip-bundle --arch amd64
+          test "$(build/out/stargate-ui-amd64 -v)" = "$(tr -d '[:space:]' < config/version)"
+      - name: Full regression suite
+        env:
+          VPNUI_LOG_FOLDER: ${{ runner.temp }}/panel-test-logs
+          XRAY_LOCATION_ASSET: ${{ github.workspace }}/corebundle/core
+        run: |
+          mkdir -p "$VPNUI_LOG_FOLDER"
           log="$RUNNER_TEMP/go-tests.json"
           if ! go test ./... -json -count=1 > "$log"; then
-            jq -r 'select(.Action == "fail") | [.Package, .Test] | @tsv' "$log"
+            jq -r 'select(.Action == "fail" or .OutputType == "error") | [.Package, .Test, .Output] | @tsv' "$log"
             exit 1
           fi
+          go test ./web/service -run '^$' -fuzz '^FuzzValidSalesHost$' -fuzztime 5s
       - name: Upload full regression log
         if: always()
         uses: actions/upload-artifact@v4
@@ -61,26 +141,70 @@ jobs:
           name: go-test-results
           path: ${{ runner.temp }}/go-tests.json
           if-no-files-found: ignore
+      - name: Restore older single and multipart backups and reconnect the original OpenVPN profile
+        run: bash test_unit/recovery_migration.sh
       - name: Upload validated binary
         uses: actions/upload-artifact@v4
         with:
           name: stargate-ui-amd64
           path: build/out/stargate-ui-amd64
           if-no-files-found: error
-      - name: Promote exact tested replacement and publish release
+  candidate:
+    if: github.ref == 'refs/heads/release/v1.10.0-rc.8' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: stargate-ui-amd64
+          path: build/out
+      - name: Publish reviewed release candidate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
-          test -x build/out/stargate-ui-amd64
-          sha256sum build/out/stargate-ui-amd64 | sed 's#build/out/##' > build/out/SHA256SUMS
-          if [[ "$GITHUB_REF" == refs/heads/replace/stargate-independent ]]; then
-            git fetch origin main backup/pre-stargate-20261204 replace/stargate-independent
-            test "$(git rev-parse origin/backup/pre-stargate-20261204)" = df66edf84ff6d00d2116b8f1101263146b86119c
-            test "$(git rev-parse origin/replace/stargate-independent)" = "$GITHUB_SHA"
-            git push --force-with-lease=refs/heads/main:df66edf84ff6d00d2116b8f1101263146b86119c origin "$GITHUB_SHA:refs/heads/main"
-          elif [[ "$GITHUB_REF" != refs/heads/main ]]; then
-            exit 1
-          fi
-          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --title "$VERSION" --notes "Independent Stargate build from $GITHUB_SHA. All Go tests passed, including translations and VPN-UI session-cookie compatibility. Upgrade and rollback regression tests passed." --latest
+          test "$VERSION" = "v1.10.0-rc.8"
+          test -s build/out/stargate-ui-amd64
+          (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat >"$notes" <<'NOTES'
+          - Restore one Telegram backup ZIP or all numbered parts and their manifest from panel settings.
+          - OpenVPN inbounds use TCP on their configured port, including after an upgrade or backup restore.
+          - Subscriber pages and the file API supply the OpenVPN profile without the synthetic Trojan entry.
+
+          ### Install or upgrade on Linux amd64
+
+          ```bash
+          curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
+          ```
+          NOTES
+          printf '\nBuilt from %s. Live reconnection and the private bot were not exercised by CI.\n' "$GITHUB_SHA" >>"$notes"
+          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" \
+            --title "$VERSION" --prerelease --latest=false --notes-file "$notes"
+
+      - name: Promote verified release to standard installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=v1.10.0-rc.8
+          gh release view "$VERSION" --json assets,targetCommitish --jq '.targetCommitish' | grep -Fx "$GITHUB_SHA"
+          gh release view "$VERSION" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets"
+          grep -Fx stargate-ui-amd64 "$RUNNER_TEMP/release-assets"
+          grep -Fx SHA256SUMS "$RUNNER_TEMP/release-assets"
+          git fetch origin refs/heads/main:refs/remotes/origin/main
+          git switch --detach origin/main
+          # Never overwrite concurrent installer changes or downgrade a newer release.
+          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.7}"' deploy.sh
+          git show "$GITHUB_SHA:deploy.sh" > deploy.sh
+          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8}"' deploy.sh
+          bash -n deploy.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy.sh
+          git commit -m "Promote verified RC8 to standard installer"
+          git push origin HEAD:refs/heads/main

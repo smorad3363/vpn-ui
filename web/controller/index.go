@@ -2,7 +2,6 @@ package controller
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"text/template"
 	"time"
@@ -54,17 +53,7 @@ func (a *IndexController) index(c *gin.Context) {
 		c.Redirect(http.StatusTemporaryRedirect, "panel/")
 		return
 	}
-	settings, err := a.settingService.GetAllSetting()
-	if err != nil {
-		logger.Warning("Unable to load login branding settings: ", err)
-		settings = &entity.AllSetting{}
-	}
-	html(c, "login.html", "pages.login.title", gin.H{
-		"panel_brand_name": settings.PanelBrandName,
-		"login_logo_url":   settings.LoginLogoURL,
-		"login_title":      settings.LoginTitle,
-		"login_subtitle":   settings.LoginSubtitle,
-	})
+	html(c, "login.html", "pages.login.title", nil)
 }
 
 // login handles user authentication and session creation.
@@ -87,7 +76,6 @@ func (a *IndexController) login(c *gin.Context) {
 	user, checkErr := a.userService.CheckUser(form.Username, form.Password, form.TwoFactorCode)
 	timeStr := time.Now().Format("2006-01-02 15:04:05")
 	safeUser := template.HTMLEscapeString(form.Username)
-	safePass := template.HTMLEscapeString(form.Password)
 
 	if user == nil {
 		// The password was right and this account simply has a second factor: ask for
@@ -108,23 +96,18 @@ func (a *IndexController) login(c *gin.Context) {
 			return
 		}
 
-		logger.Warningf("wrong username: \"%s\", password: \"%s\", IP: \"%s\"", safeUser, safePass, getRemoteIp(c))
-
-		notifyPass := safePass
-
-		if errors.Is(checkErr, service.ErrInvalidTwoFactorCode) {
-			translatedError := a.tgbot.I18nBot("tgbot.messages.2faFailed")
-			notifyPass = fmt.Sprintf("*** (%s)", translatedError)
-		}
-
-		a.tgbot.UserLoginNotify(safeUser, notifyPass, getRemoteIp(c), timeStr, 0)
+		remote := getRemoteIp(c)
+		attempts := recordLoginFailure(remote, time.Now())
+		logger.Warningf("login rejected username=%q ip=%q recent_attempts=%d", form.Username, remote, attempts)
+		a.tgbot.UserLoginNotify(safeUser, remote, timeStr, 0, attempts)
 		pureJsonMsg(c, http.StatusOK, false, I18nWeb(c, "pages.login.toasts.wrongUsernameOrPassword"))
 		return
 	}
 
 	logger.Infof("%s logged in successfully, Ip Address: %s\n", safeUser, getRemoteIp(c))
-	a.tgbot.UserLoginNotify(safeUser, ``, getRemoteIp(c), timeStr, 1)
+	a.tgbot.UserLoginNotify(safeUser, getRemoteIp(c), timeStr, 1, 0)
 
+	SetAuditActor(c, user)
 	session.SetLoginUser(c, user)
 	if err := sessions.Default(c).Save(); err != nil {
 		logger.Warning("Unable to save session: ", err)

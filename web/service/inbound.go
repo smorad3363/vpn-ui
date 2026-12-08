@@ -70,6 +70,11 @@ func (s *InboundService) GetInboundsFor(user *model.User) ([]*model.Inbound, err
 		return nil, err
 	}
 	if !user.IsReseller {
+		for _, inbound := range inbounds {
+			if err := s.FilterManagedInbound(inbound, user.Id); err != nil {
+				return nil, err
+			}
+		}
 		return inbounds, nil
 	}
 	// Fail closed, like every other ownership question in this panel: an OwnedEmails
@@ -1194,39 +1199,18 @@ func (s *InboundService) validateInboundConfig(inbound *model.Inbound) error {
 	}
 
 	if inbound.Protocol == "openvpn" {
-		var st struct {
-			TcpEnable      bool   `json:"tcpEnable"`
-			TcpPort        int    `json:"tcpPort"`
-			UdpEnable      bool   `json:"udpEnable"`
-			TlsUseFile     bool   `json:"tlsUseFile"`
-			CaCert         string `json:"caCert"`
-			ServerCert     string `json:"serverCert"`
-			CaCertFile     string `json:"caCertFile"`
-			ServerCertFile string `json:"serverCertFile"`
-			ServerKeyFile  string `json:"serverKeyFile"`
-			TlsCryptFile   string `json:"tlsCryptFile"`
-			TlsCrypt       string `json:"tlsCrypt"`
-			// Absent on every inbound created before the toggle, which all carry a
-			// tls-crypt key, so absent has to read as enabled.
-			TlsCryptEnable *bool `json:"tlsCryptEnable"`
-		}
-		if err := json.Unmarshal([]byte(inbound.Settings), &st); err != nil {
+		st, err := (&OpenVpnService{}).parseSettings(inbound)
+		if err != nil {
 			return common.NewError("Invalid OpenVPN settings:", err)
 		}
-		if !st.TcpEnable && !st.UdpEnable {
-			return common.NewError("OpenVPN requires at least one of TCP/UDP enabled")
-		}
-		if st.UdpEnable && !validPort(inbound.Port) {
-			return common.NewError("Invalid OpenVPN UDP port (must be 1-65535):", inbound.Port)
-		}
-		if st.TcpEnable && !validPort(st.TcpPort) {
-			return common.NewError("Invalid OpenVPN TCP port (must be 1-65535):", st.TcpPort)
+		if port := st.tcpListenPort(inbound.Port); !validPort(port) {
+			return common.NewError("Invalid OpenVPN TCP port (must be 1-65535):", port)
 		}
 		// Which boxes have to be filled depends on the cert source the admin picked:
 		// file mode never populates the inline PEM fields, so demanding them there
 		// made a file-mode inbound unsaveable.
 		tlsCryptOn := st.TlsCryptEnable == nil || *st.TlsCryptEnable
-		if st.TlsUseFile {
+		if st.useCertFiles() {
 			if strings.TrimSpace(st.CaCertFile) == "" || strings.TrimSpace(st.ServerCertFile) == "" || strings.TrimSpace(st.ServerKeyFile) == "" {
 				return common.NewError("OpenVPN certificate file paths are required: set the CA, server certificate and server key files before saving")
 			}
@@ -1311,6 +1295,10 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	// second-guessed. Ahead of everything below, so the blob validated is the blob
 	// stored.
 	if err := NormalizeInboundSettings(inbound); err != nil {
+		return inbound, false, err
+	}
+
+	if err := normalizeOpenVPNTCP(inbound); err != nil {
 		return inbound, false, err
 	}
 
@@ -1496,6 +1484,11 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 // It removes the inbound from the database and the running Xray instance if active.
 // Returns whether Xray needs restart and any error.
 func (s *InboundService) DelInbound(id int) (bool, error) {
+	if managed, err := ManagedInbound(database.GetDB(), id); err != nil {
+		return false, err
+	} else if managed {
+		return false, ErrManagedService
+	}
 	// Drop every admin's grant for this inbound. Ids are AUTOINCREMENT so they are
 	// not reissued, but leaving the rows means a stale grant lingers forever and the
 	// Admins modal would tick a checkbox for an inbound that no longer exists.
@@ -1584,6 +1577,13 @@ func (s *InboundService) GetInbound(id int) (*model.Inbound, error) {
 // It validates changes, updates the database, and syncs with the running Xray instance.
 // Returns the updated inbound, whether Xray needs restart, and any error.
 func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, bool, error) {
+	if err := protectManagedInboundUpdate(database.GetDB(), inbound); err != nil {
+		return inbound, false, err
+	}
+	if err := normalizeOpenVPNTCP(inbound); err != nil {
+		return inbound, false, err
+	}
+
 	// Before anything parses the settings, so the emails checked below and the ones
 	// persisted are the same strings.
 	inbound.Settings = normalizeClientEmails(inbound.Settings)
@@ -2478,6 +2478,15 @@ func (s *InboundService) DelInboundClient(inboundId int, clientId string) (bool,
 		return false, err
 	}
 
+	for _, client := range mustSettingsEntries(oldInbound.Settings) {
+		if client[clientIdentityKey(oldInbound.Protocol)] == clientId {
+			email, _ := client["email"].(string)
+			if err := ProtectManagedEmail(database.GetDB(), email); err != nil {
+				return false, err
+			}
+		}
+	}
+
 	email := ""
 	client_key := clientIdentityKey(oldInbound.Protocol)
 
@@ -2673,6 +2682,15 @@ func (s *InboundService) UpdateInboundClient(data *model.Inbound, clientId strin
 	oldClients, err := s.GetClients(oldInbound)
 	if err != nil {
 		return false, err
+	}
+
+	for _, client := range oldClients {
+		if clientIdentity(oldInbound.Protocol, client) == clientId {
+			if err := ProtectManagedEmail(database.GetDB(), client.Email); err != nil {
+				return false, err
+			}
+			break
+		}
 	}
 
 	// Validated against the STORED protocol, for the same reason as the add path,
@@ -3027,6 +3045,9 @@ func (s *InboundService) BulkUpdateClients(req BulkClientUpdateRequest) (BulkCli
 	for _, t := range req.Targets {
 		if t.Email == "" {
 			continue
+		}
+		if err := ProtectManagedEmail(database.GetDB(), t.Email); err != nil {
+			return result, touched, err
 		}
 		if byInbound[t.InboundId] == nil {
 			byInbound[t.InboundId] = map[string]bool{}
@@ -4681,6 +4702,9 @@ func (s *InboundService) ResetClientExpiryTimeByEmail(clientEmail string, expiry
 }
 
 func (s *InboundService) ResetClientTrafficLimitByEmail(clientEmail string, totalGB int) (bool, error) {
+	if err := ProtectManagedEmail(database.GetDB(), clientEmail); err != nil {
+		return false, err
+	}
 	if totalGB < 0 {
 		return false, common.NewError("totalGB must be >= 0")
 	}
@@ -4736,6 +4760,9 @@ func (s *InboundService) ResetClientTrafficLimitByEmail(clientEmail string, tota
 }
 
 func (s *InboundService) ResetClientTrafficByEmail(clientEmail string) error {
+	if err := ProtectManagedEmail(database.GetDB(), clientEmail); err != nil {
+		return err
+	}
 	db := database.GetDB()
 
 	// Reset traffic stats in ClientTraffic table
@@ -4757,6 +4784,9 @@ func (s *InboundService) ResetClientTrafficByEmail(clientEmail string) error {
 }
 
 func (s *InboundService) ResetClientTraffic(id int, clientEmail string) (bool, error) {
+	if err := ProtectManagedEmail(database.GetDB(), clientEmail); err != nil {
+		return false, err
+	}
 	needRestart := false
 
 	traffic, err := s.GetClientTrafficByEmail(clientEmail)
@@ -4844,13 +4874,15 @@ func (s *InboundService) ResetAllClientTraffics(id int) error {
 		// on the inbound rather than the ones it serves, which is what this route has
 		// always reset; the breakdown only has to follow it, not correct it.
 		var affected []string
-		if err := tx.Model(xray.ClientTraffic{}).Where(whereText, id).
+		if err := tx.Model(xray.ClientTraffic{}).
+			Where("email NOT IN (SELECT accounts.email FROM accounts JOIN sold_services ON sold_services.account_id = accounts.id)").Where(whereText, id).
 			Pluck("email", &affected).Error; err != nil {
 			return err
 		}
 
 		// Reset client traffics
 		result := tx.Model(xray.ClientTraffic{}).
+			Where("email NOT IN (SELECT accounts.email FROM accounts JOIN sold_services ON sold_services.account_id = accounts.id)").
 			Where(whereText, id).
 			Updates(map[string]any{"enable": true, "up": 0, "down": 0})
 
@@ -4947,7 +4979,8 @@ func (s *InboundService) DelDepletedClientsScoped(id int, onlyEmails map[string]
 	// of the state BEFORE this sweep writes anything, which is what the resolution
 	// wants, and holding a read transaction open across the DelInbound call further
 	// down deadlocks SQLite against that call's own write transaction.
-	err = db.Model(xray.ClientTraffic{}).Where(depletedWhere, now).Find(&depletedClients).Error
+	err = db.Model(xray.ClientTraffic{}).Where(depletedWhere, now).
+		Where("email NOT IN (SELECT accounts.email FROM accounts JOIN sold_services ON sold_services.account_id = accounts.id)").Find(&depletedClients).Error
 	if err != nil {
 		return nil, err
 	}
@@ -5141,6 +5174,9 @@ func (s *InboundService) GetClientTrafficByEmail(email string) (traffic *xray.Cl
 }
 
 func (s *InboundService) UpdateClientTrafficByEmail(email string, upload int64, download int64) error {
+	if err := ProtectManagedEmail(database.GetDB(), email); err != nil {
+		return err
+	}
 	db := database.GetDB()
 
 	result := db.Model(xray.ClientTraffic{}).
@@ -5774,6 +5810,9 @@ func (s *InboundService) FilterAndSortClientEmails(emails []string) ([]string, [
 	return validEmails, extraEmails, nil
 }
 func (s *InboundService) DelInboundClientByEmail(inboundId int, email string) (bool, error) {
+	if err := ProtectManagedEmail(database.GetDB(), email); err != nil {
+		return false, err
+	}
 	oldInbound, err := s.GetInbound(inboundId)
 	if err != nil {
 		logger.Error("Load Old Data Error")

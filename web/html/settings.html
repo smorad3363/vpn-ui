@@ -283,6 +283,9 @@
         // list lives behind this and stays live while it is open.
         logOpen: false,
       },
+      recovery: { settings: null, bundles: [], busy: false, queued: false, uploadFiles: [], restore: null,
+        notifications: null, savedNotifications: null, authorized: false },
+      telegramBackupLink: new URLSearchParams(location.search).get('tab') === 'telegram',
       lang: LanguageManager.getLanguage(),
       inboundOptions: [],
       remarkModels: { i: 'Inbound', e: 'Email', o: 'Other' },
@@ -412,6 +415,76 @@
           app.changeRemarkSample();
           this.saveBtnDisable = true;
         }
+      },
+      async loadRecovery() {
+        const msg = await HttpUtil.get('/panel/setting/telegram/recovery');
+        if (msg && msg.success && msg.obj) {
+          this.recovery.settings = msg.obj.settings;
+          this.recovery.bundles = msg.obj.bundles || [];
+          this.recovery.restore = msg.obj.restore;
+          this.recovery.queued = false;
+          if (!this.recovery.notifications || ObjectUtil.equals(this.recovery.notifications, this.recovery.savedNotifications)) {
+            this.recovery.notifications = { ...msg.obj.notifications };
+          }
+          this.recovery.savedNotifications = msg.obj.notifications;
+          this.recovery.authorized = msg.obj.authorized;
+        }
+      },
+      {{ if .root }}
+      telegramBackupSetup() {
+        const { tgBotEnable, tgBotToken, tgBotChatId, tgBotProxy, tgBotAPIServer } = this.allSetting;
+        return { tgBotEnable, tgBotToken, tgBotChatId, tgBotProxy, tgBotAPIServer };
+      },
+      telegramBackupNeedsSave() {
+        if (!this.recovery.notifications) return false;
+        if (!ObjectUtil.equals(this.recovery.notifications, this.recovery.savedNotifications)) return true;
+        const setup = this.telegramBackupSetup();
+        if (Object.keys(setup).some(key => setup[key] !== this.oldAllSetting[key])) return true;
+        return this.sectionKey === '3' && !this.recovery.authorized && setup.tgBotEnable &&
+          !!setup.tgBotToken.trim() && !!setup.tgBotChatId.trim();
+      },
+      {{ end }}
+      async saveRecoverySettings() {
+        this.recovery.busy = true;
+        try {
+          const msg = await HttpUtil.post('/panel/setting/telegram/recovery/settings', this.recovery.settings);
+          if (msg && msg.success) await this.loadRecovery();
+        } finally {
+          this.recovery.busy = false;
+        }
+      },
+      async runRecovery(create) {
+        this.recovery.busy = true;
+        try {
+          const msg = await HttpUtil.post('/panel/setting/telegram/recovery/run', { create });
+          if (msg && msg.success) this.recovery.queued = true;
+        } finally {
+          this.recovery.busy = false;
+        }
+      },
+      async restoreRecovery() {
+        if (!this.recovery.uploadFiles.length || !window.confirm('{{ i18n "pages.settings.recoveryRestoreConfirm" }}')) return;
+        this.recovery.busy = true;
+        try {
+          const data = new FormData();
+          for (const file of this.recovery.uploadFiles) data.append('files', file);
+          const msg = await HttpUtil.post('/panel/setting/telegram/recovery/restore', data, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+          if (msg && msg.success) {
+            this.recovery.uploadFiles = [];
+            this.$refs.recoveryRestoreFiles.value = '';
+            await this.loadRecovery();
+          }
+        } finally {
+          this.recovery.busy = false;
+        }
+      },
+      recoveryDownloadURL(id) {
+        return basePath + 'panel/setting/telegram/recovery/download/' + encodeURIComponent(id);
+      },
+      recoveryDate(value) {
+        return new Date(value).toLocaleString();
       },
       async loadServiceState() {
         const msg = await HttpUtil.get("/panel/setting/service");
@@ -1188,10 +1261,26 @@
       },
       async updateAllSetting() {
         this.loading(true);
-        const msg = await HttpUtil.post("/panel/setting/update", this.allSetting);
-        this.loading(false);
-        if (msg.success) {
+        try {
+          {{ if .root }}
+          if (this.sectionKey === '3' && !this.recovery.notifications) await this.loadRecovery();
+          const saveTelegramBackup = this.telegramBackupNeedsSave();
+          const setup = saveTelegramBackup ? this.telegramBackupSetup() : null;
+          if (setup && setup.tgBotEnable) this.allSetting.tgBotBackup = false;
+          {{ end }}
+          const msg = await HttpUtil.post("/panel/setting/update", this.allSetting);
+          if (!msg.success) return;
+          {{ if .root }}
+          if (setup) {
+            const result = await HttpUtil.post('/panel/setting/telegram/recovery/telegram', {
+              ...setup, ...this.recovery.notifications,
+            });
+            if (result.success) await this.loadRecovery();
+          }
+          {{ end }}
           await this.getAllSetting();
+        } finally {
+          this.loading(false);
         }
       },
       async updateUser() {
@@ -1526,7 +1615,12 @@
       // Before the first await: the loop at the foot of this hook never returns,
       // and the section tree has to know its default before the panes can render.
       // '1' was the strip's default-active-key; no pane here used force-render.
-      this.initSections('1', []);
+      this.initSections(this.telegramBackupLink ? '3' : '1', []);
+      {{ if .root }}
+      this.$watch('sectionKey', key => {
+        if (key === '3') this.loadRecovery();
+      }, { immediate: true });
+      {{ end }}
       this.entryHost = window.location.hostname;
       this.entryPort = window.location.port;
       this.entryProtocol = window.location.protocol;
@@ -1545,7 +1639,8 @@
       }
       while (true) {
         await PromiseUtil.sleep(1000);
-        this.saveBtnDisable = this.oldAllSetting.equals(this.allSetting);
+        this.saveBtnDisable = this.oldAllSetting.equals(this.allSetting)
+          {{ if .root }} && !this.telegramBackupNeedsSave() {{ end }};
       }
     }
   });

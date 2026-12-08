@@ -2778,3 +2778,69 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-il-exp--error { color:var(--error); }
 .bo-il-inf { font-size:var(--fs-md); line-height:1; color:var(--text-3); }
 .bo-il-none { font-size:var(--fs-base); color:var(--text-3); }
+
+/* Clients: responsive workspace and direct account actions. */
+.clients-page .bo-content,.inbounds-page .bo-content,.clients-page .bo-topbar-inner,.inbounds-page .bo-topbar-inner{max-width:none}
+.clients-page .bo-content{padding:10px 12px 20px}
+.clients-page .bo-lg>.ant-card-body{padding:0}
+.clients-page .bo-client-toolbar>.ant-card-body{padding:10px 12px}
+.clients-page .bo-client-search{flex:1 1 200px;max-width:420px!important;min-width:0}
+.clients-page .bo-client-ops{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px}
+.clients-page .bo-client-ops .ant-btn{min-width:30px;min-height:30px;padding-inline:6px}
+.clients-page .bo-client-name-link{display:block;min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:start;background:none;border:0;padding:0;color:var(--text);font-weight:600;cursor:pointer}
+.clients-page .bo-client-name-link:hover{color:var(--accent)}
+.clients-page .bo-lg-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clients-page .bo-client-state{color:var(--text-3);font-size:11px}
+.clients-page .bo-client-cards{padding:10px;min-width:0}
+.clients-page .bo-client-card-controls,.clients-page .bo-client-card-meta{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;color:var(--text-2);font-size:12px}
+.clients-page .bo-client-card-controls{padding:8px 0}
+.clients-page .bo-client-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px}
+.clients-page .bo-client-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:10px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.clients-page .bo-client-card.is-selected{border-color:var(--accent)}
+.clients-page .bo-client-card-head{display:flex;align-items:center;gap:7px;min-width:0}
+.clients-page .bo-client-card-head .bo-client-name-link{flex:1;white-space:normal}
+.clients-page .bo-client-card-head .ant-switch{flex:0 0 auto;min-width:44px;min-height:24px}
+.clients-page .bo-client-card-head .ant-checkbox-wrapper{display:flex;align-items:center;justify-content:center;min-width:30px;min-height:40px}
+.clients-page .bo-client-card-note{color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.clients-page .bo-client-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;border-top:1px solid var(--border);padding-top:7px}
+.clients-page .bo-client-card-actions .ant-btn{min-width:44px;min-height:44px;padding-inline:7px}
+.clients-page .bo-client-card-actions .bo-client-quick{flex:1 1 96px;white-space:nowrap}
+.clients-page .bo-lg--compact .bo-client-card{gap:4px;padding:8px}
+.bo-mobile-nav-toggle{display:none}
+@media(max-width:1100px){.bo-rail{flex-basis:76px;width:76px;padding:14px 0;gap:14px}.bo-rail-item{width:64px}.bo-rail-item span,.bo-rail-brand span{display:none}}
+@media(max-width:700px){
+.bo-shell{height:100vh;height:100dvh}.bo-topbar-inner{padding:8px 12px;padding-inline-start:58px;min-height:56px}.bo-topbar-left{flex:1}
+.bo-mobile-nav-toggle{display:flex;align-items:center;justify-content:center;position:fixed;inset-block-start:6px;inset-inline-start:6px;width:44px;height:44px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:20px;z-index:31;cursor:pointer}
+.bo-rail{position:fixed;inset-block:0;inset-inline-start:0;flex:none;width:0;padding:0;overflow:visible;border:0;z-index:30}
+.bo-rail:not(.bo-rail--mobile-open)>:not(.bo-mobile-nav-toggle){display:none}
+.bo-rail.bo-rail--mobile-open{width:min(250px,85vw);padding:64px 8px 12px;overflow-y:auto;box-shadow:0 0 0 100vmax #0006;border-inline-end:1px solid var(--border)}
+.bo-rail.bo-rail--mobile-open .bo-rail-item{width:100%;flex-direction:row;padding:12px;justify-content:flex-start;min-height:44px}
+.bo-rail.bo-rail--mobile-open .bo-rail-item span{display:block;text-align:start}
+.bo-rail.bo-rail--mobile-open .bo-rail-collapse{display:none}
+.clients-page .bo-content{padding:6px 6px 14px}.clients-page .bo-client-toolbar>.ant-card-body{padding:8px}.clients-page .bo-client-search{flex:1 1 100%;max-width:none!important}.clients-page .bo-client-toolbar .ant-btn{min-height:40px}
+.clients-page .bo-client-cards{padding:6px}.clients-page .bo-client-card-grid{grid-template-columns:1fr}
+.bo-client-account-dialog .ant-modal{width:100%!important;max-width:100%;margin:0;top:0;padding:0}.bo-client-account-dialog .ant-modal-content{min-height:100vh;min-height:100dvh;border-radius:0}.bo-client-account-dialog .ant-modal-body{padding:12px}.bo-client-account-dialog .ai-dos{grid-template-columns:minmax(0,1fr)}
+}
+
+.bo-mobile-nav-backdrop{display:none}
+.clients-page .bo-client-expand{min-height:36px;margin-top:3px}
+.clients-page .bo-client-card .bo-mb-list,.clients-page .bo-client-card .bo-mb{min-width:0;max-width:100%}
+.clients-page .bo-client-card .bo-mb{padding:10px;gap:8px;align-items:flex-start}
+.clients-page .bo-client-card .bo-mb-id,.clients-page .bo-client-card .bo-mb-cred{flex:1 1 100%;max-width:100%}
+.clients-page .bo-client-card .bo-mb-actions{flex:1 1 100%;margin-inline-start:0;min-width:0}
+.clients-page .bo-client-card .bo-mb-actions .ant-space,.clients-page .bo-client-card .bo-client-actions{flex-wrap:wrap}
+.clients-page .bo-client-card .bo-mb-actions .ant-btn{min-height:40px}
+@media(max-width:700px){
+.bo-rail.bo-rail--mobile-open{box-shadow:none}
+.bo-rail.bo-rail--mobile-open .bo-mobile-nav-backdrop{display:block;position:fixed;inset-block:0;inset-inline-start:min(250px,85vw);inset-inline-end:0;background:#0006;border:0;padding:0;cursor:pointer}
+.bo-client-account-dialog .ai-side,.bo-client-account-dialog .ai-mem{min-width:0}
+.bo-client-account-dialog .ai-item-h{flex-wrap:wrap;min-width:0}
+.bo-client-account-dialog .ai-btns .ant-btn{min-height:40px}
+}
+
+/* Keep the quick action and all secondary icon buttons in intentional rows on narrow cards. */
+@media(max-width:700px){
+  .clients-page .bo-client-card-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:5px}
+  .clients-page .bo-client-card-actions .bo-client-quick{grid-column:1/-1;width:100%;min-width:0}
+  .clients-page .bo-client-card-actions .bo-client-op{width:100%;min-width:44px}
+}

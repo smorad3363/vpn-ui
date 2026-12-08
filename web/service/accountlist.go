@@ -460,7 +460,18 @@ func (s *AccountService) visibilityFilter(user *model.User) (func(*model.Account
 	for _, id := range ids {
 		granted[id] = true
 	}
-	return func(_ *model.Account, memberships []AccountMembershipView) bool {
+	var managed []model.SoldService
+	if err := database.GetDB().Select("account_id", "user_id").Find(&managed).Error; err != nil {
+		return nil, err
+	}
+	owners := make(map[int]int, len(managed))
+	for _, service := range managed {
+		owners[service.AccountId] = service.UserId
+	}
+	return func(account *model.Account, memberships []AccountMembershipView) bool {
+		if owner, found := owners[account.Id]; found {
+			return owner == user.Id
+		}
 		for _, m := range memberships {
 			if granted[m.InboundId] {
 				return true

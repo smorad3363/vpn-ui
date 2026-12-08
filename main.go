@@ -171,6 +171,7 @@ func warnUnsupportedDistro() {
 }
 
 func runWebServer() {
+	service.RenderSalesConfig = sub.RenderSalesConfig
 	requireRoot()
 	fmt.Println(ansiVpnUI())
 	log.Printf("Starting %v %v", config.GetName(), config.GetVersion())
@@ -2823,6 +2824,14 @@ func openvpnDisconnect() {
 func main() {
 	if len(os.Args) < 2 {
 		runWebServer()
+		return
+	}
+
+	if os.Args[1] == "recovery" {
+		if err := recoveryCLI(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 

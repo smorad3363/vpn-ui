@@ -36,6 +36,17 @@ func initModels() error {
 		&model.InboundAccess{},
 		&model.ResellerProfile{},
 		&model.ResellerClient{},
+		&model.SalesPolicy{},
+		&model.SalesWallet{},
+		&model.SalesDomain{},
+		&model.ServiceOwnership{},
+		&model.SoldService{},
+		&model.ServiceShare{},
+		&model.ServicePause{},
+		&model.OperatorFreeze{},
+		&model.SalesOperation{},
+		&model.PanelEvent{},
+		&model.PanelAlert{},
 		&model.TelegramReminderState{},
 		&model.TelegramRenewalRequest{},
 		&model.WhatsAppReminderState{},
@@ -413,6 +424,11 @@ func InitDB(dbPath string) error {
 	}
 
 	migrateProtocolSlugs()
+	if err := db.Exec(`UPDATE inbounds SET settings = json_set(settings, '$.udpEnable', json('false'), '$.tcpEnable', json('true'))
+		WHERE protocol = 'openvpn' AND json_valid(settings)
+		AND (json_type(settings, '$.udpEnable') IS NOT 'false' OR json_type(settings, '$.tcpEnable') IS NOT 'true')`).Error; err != nil {
+		return err
+	}
 
 	isUsersEmpty, err := isTableEmpty("users")
 	if err != nil {

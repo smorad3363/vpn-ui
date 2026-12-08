@@ -146,6 +146,9 @@ func (s *L2tpService) GenerateAllConfigs() error {
 	if len(inbounds) == 0 {
 		return nil
 	}
+	if err := prepareInboundRuntime(inbounds, "xl2tpd"); err != nil {
+		return err
+	}
 
 	if err := s.GenerateXl2tpdConfig(inbounds); err != nil {
 		return err
@@ -911,7 +914,7 @@ func (s *L2tpService) KillDisabledSessions() {
 	}
 
 	if len(disabled) > 0 && s.radiusService != nil {
-		s.radiusService.KillSessionsByEmail(disabled)
+		s.radiusService.KillSessionsByEmail("l2tp", disabled)
 	}
 }
 
@@ -928,7 +931,7 @@ func (s *L2tpService) DisableClients(emails []string) {
 	}
 
 	if s.radiusService != nil {
-		s.radiusService.KillSessionsByEmail(emailSet)
+		s.radiusService.KillSessionsByEmail("l2tp", emailSet)
 	}
 }
 

@@ -80,7 +80,7 @@ func TestInboundPortClaimsXrayTransportPicksNetwork(t *testing.T) {
 
 // OpenVPN is the reason a claim list exists at all: its TCP instance can sit on a
 // second port that lives in the settings JSON, where the port column cannot see it.
-func TestInboundPortClaimsOpenvpnBothTransports(t *testing.T) {
+func TestInboundPortClaimsOpenvpnLegacySplitPort(t *testing.T) {
 	in := &model.Inbound{
 		Protocol: model.OPENVPN,
 		Port:     1195,
@@ -88,13 +88,13 @@ func TestInboundPortClaimsOpenvpnBothTransports(t *testing.T) {
 		Settings: `{"udpEnable":true,"tcpEnable":true,"separatePorts":true,"tcpPort":1194}`,
 	}
 	got := claimSet(inboundPortClaims(in))
-	for _, want := range []portClaim{{port: 1195, network: "udp"}, {port: 1194, network: "tcp"}} {
+	for _, want := range []portClaim{{port: 1194, network: "tcp"}} {
 		if !got[want] {
 			t.Errorf("missing claim %v, got %v", want, got)
 		}
 	}
-	if len(got) != 2 {
-		t.Errorf("got %d claims, want 2: %v", len(got), got)
+	if len(got) != 1 {
+		t.Errorf("got %d claims, want 1: %v", len(got), got)
 	}
 }
 
@@ -108,7 +108,10 @@ func TestInboundPortClaimsOpenvpnSharedPort(t *testing.T) {
 		Settings: `{"udpEnable":true,"tcpEnable":true,"separatePorts":false,"tcpPort":1194}`,
 	}
 	got := claimSet(inboundPortClaims(in))
-	for _, want := range []portClaim{{port: 1195, network: "udp"}, {port: 1195, network: "tcp"}} {
+	if len(got) != 1 {
+		t.Fatalf("expected one TCP claim, got %v", got)
+	}
+	for _, want := range []portClaim{{port: 1195, network: "tcp"}} {
 		if !got[want] {
 			t.Errorf("missing claim %v, got %v", want, got)
 		}

@@ -156,6 +156,8 @@ func (s *SubJsonService) GetJson(subId string, host string) (string, string, err
 }
 
 func (s *SubJsonService) getConfig(inbound *model.Inbound, client model.Client, host string) []json_util.RawMessage {
+	inbound = withSalesEndpoint(inbound, client.Email)
+	host = service.SalesEndpoint(inbound.Id, client.Email, host)
 	// The Xray-JSON sub can only carry protocols Xray-core has an outbound for. The new
 	// protocols (mtproto/ssh/wg-c/awg/gre + the credential VPNs) have no such outbound, so
 	// they are delivered via the raw and Clash subs and skipped here rather than emitting

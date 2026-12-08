@@ -2,6 +2,7 @@ package sub
 
 import (
 	"fmt"
+	"github.com/mhsanaei/3x-ui/v2/web/service"
 	"strconv"
 	"strings"
 
@@ -118,25 +119,33 @@ func (s *SubService) ConfigLinks(subId, host, scheme, hostWithPort, subPath stri
 func (s *SubService) inboundConfigFiles(inbound *model.Inbound, email, host string) []SubConfigFile {
 	switch inbound.Protocol {
 	case model.OPENVPN:
-		var out []SubConfigFile
-		for _, proto := range []string{"udp", "tcp"} {
-			// GenerateClientConfig refuses a transport the admin switched off (and an
-			// inbound with no certificates), which is exactly the filter wanted here:
-			// only offer profiles that would actually connect.
-			content, err := s.openvpnService.GenerateClientConfig(inbound, proto, host)
-			if err != nil {
-				continue
-			}
-			out = append(out, SubConfigFile{
-				Key:         fmt.Sprintf("ovpn-%d-%s", inbound.Id, proto),
-				Protocol:    string(model.OPENVPN),
-				Label:       "OpenVPN " + strings.ToUpper(proto) + labelSuffix(inbound.Remark),
-				Filename:    configFilename(inbound.Remark, "openvpn", proto, "ovpn"),
-				ContentType: "application/x-openvpn-profile",
-				Content:     content,
+		content, err := s.openvpnService.GenerateClientConfigForAccount(inbound, "tcp", host, email)
+		if err != nil {
+			return nil
+		}
+		return []SubConfigFile{{
+			Key:         fmt.Sprintf("ovpn-%d-tcp", inbound.Id),
+			Protocol:    string(model.OPENVPN),
+			Label:       "OpenVPN TCP" + labelSuffix(inbound.Remark),
+			Filename:    configFilename(inbound.Remark, "openvpn", "tcp", "ovpn"),
+			ContentType: "application/x-openvpn-profile",
+			Content:     content,
+		}}
+
+	case model.WireGuard:
+		configs, err := service.RenderWireguardXrayConfigs(inbound, email, host)
+		if err != nil {
+			return nil
+		}
+		var files []SubConfigFile
+		for i, config := range configs {
+			files = append(files, SubConfigFile{
+				Key: fmt.Sprintf("wg-%d-%d", inbound.Id, i), Protocol: string(model.WireGuard),
+				Label: "WireGuard", Filename: configFilename(inbound.Remark, "wg", strconv.Itoa(i+1), "conf"),
+				ContentType: "application/x-wireguard-profile", Content: config.Config,
 			})
 		}
-		return out
+		return files
 
 	case model.WGC:
 		cfgs, err := s.wgcService.RenderClientConfigs(inbound, email, host)
@@ -301,4 +310,22 @@ func slugForFilename(s string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// RenderSalesConfig reuses the same profile renderers for authenticated exports
+// even on panels where the separate subscription listener is switched off.
+func RenderSalesConfig(subId, host string) ([]service.ConfigExport, error) {
+	subscriptions := NewSubService(false, "")
+	links, _, _, err := subscriptions.GetSubs(subId, host)
+	if err != nil {
+		return nil, err
+	}
+	var files []service.ConfigExport
+	for _, config := range subscriptions.ConfigFiles(subId, host) {
+		files = append(files, service.ConfigExport{Name: config.Filename, Content: config.Content})
+	}
+	if len(links) != 0 {
+		files = append(files, service.ConfigExport{Name: "connection-links.txt", Content: strings.Join(links, "\n") + "\n"})
+	}
+	return files, nil
 }

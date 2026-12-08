@@ -63,6 +63,13 @@ func (a *SettingController) initRouter(g *gin.RouterGroup) {
 	g.POST("/updateUser", a.updateUser)
 	g.POST("/twoFactor", a.updateTwoFactor)
 	g.POST("/restartPanel", a.restartPanel)
+	recovery := g.Group("/telegram/recovery", requireSuperAdmin())
+	recovery.GET("", a.recoveryStatus)
+	recovery.POST("/settings", a.recoverySettings)
+	recovery.POST("/telegram", a.recoveryTelegramSettings)
+	recovery.POST("/run", a.recoveryRun)
+	recovery.POST("/restore", a.recoveryUpload)
+	recovery.GET("/download/:id", a.recoveryDownload)
 	// Its own route rather than a field in AllSetting: the switch is on the
 	// inbounds page, which never loads the settings blob, so posting through
 	// /update would mean fetching every setting just to send them all back -

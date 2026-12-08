@@ -182,6 +182,11 @@
         <div class="bo-topbar-left">
           <h1 class="bo-topbar-title" v-text="pageTitle"></h1>
         </div>
+        {{ if .root }}
+        <button class="ant-btn panel-alert-bell" type="button" aria-controls="panel-alerts" aria-haspopup="dialog">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 20h4"/></svg> {{ i18n "sales.alerts" }} <strong id="panel-alert-count" hidden></strong>
+</button>
+        {{ end }}
       </div>
     </header>
     <main class="bo-content">
@@ -209,6 +214,19 @@
 {{ end }}
   
 {{ define "page/body_end" }}
+{{ if .root }}
+
+<dialog id="panel-alerts" aria-labelledby="panel-alert-title"
+    data-api="{{ .base_path }}panel/sales" data-telegram="{{ .base_path }}panel/settings?tab=telegram"
+    data-title='{{ i18n "sales.alerts" }}'
+    data-seen='{{ i18n "sales.seen" }}' data-empty='{{ i18n "noData" }}' data-remaining='{{ i18n "sales.remaining" }}'>
+  <header><h2 id="panel-alert-title">{{ i18n "sales.alerts" }}</h2><form method="dialog"><button class="ant-btn">{{ i18n "close" }}</button></form></header>
+  <div id="panel-alert-rows" aria-live="polite"></div>
+</dialog>
+<link rel="stylesheet" href="{{ .base_path }}assets/css/panel-alerts.css?{{ .asset_ver }}">
+<script src="{{ .base_path }}assets/js/panel-alerts.js?{{ .asset_ver }}"></script>
+{{ end }}
+
 </body>
 </html>
 {{ end }}

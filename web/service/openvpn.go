@@ -247,11 +247,33 @@ func (s *OpenVpnService) effectiveCiphers(configured []string) []string {
 	return out
 }
 
-// udpEnabled / tcpEnabled report whether a transport is active. A nil pointer
-// (older inbound saved before the toggles existed) is treated as enabled so we
-// never silently take a working server offline on upgrade.
-func (o *openvpnSettings) udpEnabled() bool { return o.UdpEnable == nil || *o.UdpEnable }
-func (o *openvpnSettings) tcpEnabled() bool { return o.TcpEnable == nil || *o.TcpEnable }
+// The inbound service and its profiles use TCP. Keep the two settings fields
+// for integrations that read them and for databases created by older releases.
+func (o *openvpnSettings) udpEnabled() bool { return false }
+func (o *openvpnSettings) tcpEnabled() bool { return true }
+
+func normalizeOpenVPNTCP(inbound *model.Inbound) error {
+	if inbound.Protocol != model.OPENVPN {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(inbound.Settings), &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return fmt.Errorf("invalid OpenVPN settings")
+	}
+	if string(fields["udpEnable"]) == "false" && string(fields["tcpEnable"]) == "true" {
+		return nil
+	}
+	fields["udpEnable"] = json.RawMessage("false")
+	fields["tcpEnable"] = json.RawMessage("true")
+	settings, err := json.Marshal(fields)
+	if err == nil {
+		inbound.Settings = string(settings)
+	}
+	return err
+}
 
 // tcpPortOrDefault returns the configured TCP port, defaulting to 443.
 func (o *openvpnSettings) tcpPortOrDefault() int {
@@ -444,6 +466,9 @@ func (s *OpenVpnService) GenerateAllConfigs(preserveLeases bool) error {
 	}
 	if len(inbounds) == 0 {
 		return nil
+	}
+	if err := prepareInboundRuntime(inbounds, "openvpn"); err != nil {
+		return err
 	}
 
 	for _, inbound := range inbounds {
@@ -905,6 +930,10 @@ func (s *OpenVpnService) StopServices() {
 // points at whatever address the admin is actually using — the same way xray
 // share-links resolve their host from location.hostname.
 func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto string, panelHost string) (string, error) {
+	return s.GenerateClientConfigForAccount(inbound, proto, panelHost, "")
+}
+
+func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, proto, panelHost, email string) (string, error) {
 	settings, err := s.parseSettings(inbound)
 	if err != nil {
 		return "", err
@@ -923,20 +952,12 @@ func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto stri
 		tcContent = ""
 	}
 
-	// Refuse to hand out a profile for a transport the admin has switched off.
-	if proto == "tcp" && !settings.tcpEnabled() {
-		return "", fmt.Errorf("TCP transport is disabled for this inbound")
-	}
-	if proto == "udp" && !settings.udpEnabled() {
-		return "", fmt.Errorf("UDP transport is disabled for this inbound")
+	if proto != "tcp" {
+		return "", fmt.Errorf("OpenVPN client profiles use TCP")
 	}
 
-	port := inbound.Port
-	protoStr := "udp"
-	if proto == "tcp" {
-		port = settings.tcpListenPort(inbound.Port)
-		protoStr = "tcp"
-	}
+	port := settings.tcpListenPort(inbound.Port)
+	protoStr := "tcp"
 
 	// External proxy entries override the auto-detected server address; each
 	// becomes a `remote` line (OpenVPN tries them in order). An entry without a
@@ -955,7 +976,7 @@ func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto stri
 		if epPort == 0 {
 			epPort = port
 		}
-		remotes = append(remotes, remote{dest, epPort})
+		remotes = append(remotes, remote{SalesEndpoint(inbound.Id, email, dest), epPort})
 	}
 	if len(remotes) == 0 {
 		// No external proxy configured: point the profile at the host the operator
@@ -973,7 +994,7 @@ func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto stri
 		if host == "" {
 			return "", fmt.Errorf("could not determine server address")
 		}
-		remotes = append(remotes, remote{host, port})
+		remotes = append(remotes, remote{SalesEndpoint(inbound.Id, email, host), port})
 	}
 
 	var b strings.Builder
@@ -1056,8 +1077,8 @@ func (s *OpenVpnService) GenerateSelfSignedCA() (string, string, string, string,
 	caTemplate := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject: pkix.Name{
-			Organization: []string{"stargate-ui"},
-			CommonName:   "stargate-ui OpenVPN CA",
+			Organization: []string{"Network Services"},
+			CommonName:   "OpenVPN CA",
 		},
 		NotBefore:             time.Now(),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour), // 10 years
@@ -1087,8 +1108,8 @@ func (s *OpenVpnService) GenerateSelfSignedCA() (string, string, string, string,
 	serverTemplate := &x509.Certificate{
 		SerialNumber: big.NewInt(2),
 		Subject: pkix.Name{
-			Organization: []string{"stargate-ui"},
-			CommonName:   "stargate-ui OpenVPN Server",
+			Organization: []string{"Network Services"},
+			CommonName:   "OpenVPN Server",
 		},
 		NotBefore: time.Now(),
 		NotAfter:  time.Now().Add(10 * 365 * 24 * time.Hour),

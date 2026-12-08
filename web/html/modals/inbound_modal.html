@@ -423,7 +423,7 @@
             portValidateStatus() {
                 const ib = inModal.inbound;
                 if (!ib) return "";
-                if (ib.protocol === "openvpn" && !(ib.settings && ib.settings.udpEnable)) return "";
+                if (ib.protocol === "openvpn" && ib.settings.separatePorts) return "";
                 const p = ib.port;
                 return (Number.isInteger(p) && p >= 1 && p <= 65535) ? "" : "error";
             },
@@ -432,7 +432,7 @@
             },
             tcpPortValidateStatus() {
                 const ib = inModal.inbound;
-                if (!ib || ib.protocol !== "openvpn" || !(ib.settings && ib.settings.tcpEnable)) return "";
+                if (!ib || ib.protocol !== "openvpn" || !ib.settings.separatePorts) return "";
                 const p = ib.settings.tcpPort;
                 return (Number.isInteger(p) && p >= 1 && p <= 65535) ? "" : "error";
             },
@@ -798,11 +798,7 @@
                 return offered.includes(inbound.stream.network);
             },
             onProtocolChange(protocol) {
-                // Prefill the standard control port for the PPP-based VPN protocols
-                // (L2TP 1701, PPTP 1723) and OpenVPN (UDP 1195 / TCP 1194 when ports
-                // are separated; 1195 is also the shared default) so the operator
-                // doesn't have to know them. Fires only on create — the protocol
-                // select is disabled when editing.
+                // Prefill editable ports for new VPN inbounds.
                 if (protocol === 'l2tp') {
                     inModal.inbound.port = 1701;
                 } else if (protocol === 'pptp') {
@@ -1112,34 +1108,6 @@
             resetTestseed() {
                 // Reset testseed to default values using Vue.set for reactivity
                 this.$set(this.inbound.settings, "testseed", [900, 500, 900, 256]);
-            },
-            // Shared-port mode has no per-transport switches, so it must not be able
-            // to INHERIT a transport that was switched off in split mode: the operator
-            // would land on one port box, both switches out of sight, and an inbound
-            // quietly serving only half of what the row claims. Collapsing to shared
-            // therefore turns both back on, which is the only state that row can mean.
-            ovpnToggleSeparatePorts(checked) {
-                const settings = inModal.inbound.settings;
-                settings.separatePorts = checked;
-                if (!checked) {
-                    settings.tcpEnable = true;
-                    settings.udpEnable = true;
-                }
-            },
-            // An OpenVPN inbound with neither transport up is a server nobody can
-            // reach, so one of the two always stays on. The switch the operator
-            // touched WINS: turning off the last one enabled hands the tunnel to the
-            // other rather than refusing the click and snapping back. That used to
-            // be a warning toast, which read as a bug - the operator asked to move
-            // from UDP to TCP and the UI told them no instead of doing it.
-            ovpnToggleTransport(proto, checked) {
-                const settings = inModal.inbound.settings;
-                const self = proto === "tcp" ? "tcpEnable" : "udpEnable";
-                const other = proto === "tcp" ? "udpEnable" : "tcpEnable";
-                if (!checked && !settings[other]) {
-                    settings[other] = true;
-                }
-                settings[self] = checked;
             },
             ovpnSetCipherMode(mode) {
                 const settings = inModal.inbound.settings;

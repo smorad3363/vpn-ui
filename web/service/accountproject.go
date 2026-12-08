@@ -1067,6 +1067,9 @@ func (s *AccountService) ApplyMemberships(email string, wanted []int, removable 
 // explicit=false with nothing wanted is still a no-op, and only a caller that
 // SPOKE about memberships can empty an account.
 func (s *AccountService) ApplyMembershipsFrom(email string, anchorInboundId int, wanted []int, removable []int, explicit bool) ([]int, error) {
+	if err := ProtectManagedEmail(database.GetDB(), email); err != nil {
+		return nil, err
+	}
 	if email == "" {
 		return nil, nil
 	}
@@ -1256,6 +1259,9 @@ func (s *AccountService) DeleteAccountWithoutInbound(email string) error {
 //
 // Returns the inbound ids whose settings changed, for the caller's reconcile.
 func (s *AccountService) SetMembershipEnable(email string, inboundId int, enable bool) ([]int, error) {
+	if err := ProtectManagedEmail(database.GetDB(), email); err != nil {
+		return nil, err
+	}
 	if email == "" {
 		return nil, common.NewError("no email")
 	}
@@ -1669,6 +1675,9 @@ func (s *AccountService) ProjectAccount(tx *gorm.DB, accountId int) ([]int, erro
 // renamed account is a new RADIUS login and a new per-account routing rule, so every
 // daemon serving it has to be regenerated.
 func (s *AccountService) RenameAccount(oldEmail, newEmail string) ([]int, error) {
+	if err := ProtectManagedEmail(database.GetDB(), oldEmail); err != nil {
+		return nil, err
+	}
 	oldKey, newKey := accountKey(oldEmail), accountKey(newEmail)
 	// A case-only change still has to reach the settings (the stored spelling is what
 	// the core and RADIUS carry), but it is not a change of identity, so the account

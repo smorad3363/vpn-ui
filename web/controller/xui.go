@@ -29,6 +29,7 @@ func NewXUIController(g *gin.RouterGroup) *XUIController {
 func (a *XUIController) initRouter(g *gin.RouterGroup) {
 	g = g.Group("/panel")
 	g.Use(a.checkLogin)
+	NewSalesController(g)
 
 	// Not requirePerm: the overview is the one page whose grant lives in two columns
 	// (an admin's PermAccessOverview, a reseller's AllowOverview), and
@@ -88,6 +89,9 @@ func (a *XUIController) index(c *gin.Context) {
 // modals/inbound_modal.html). A read failure serves the current form: the panel's
 // default, and the wrong thing to fail closed on.
 func (a *XUIController) inbounds(c *gin.Context) {
+	if redirectSalesPage(c) {
+		return
+	}
 	var settingService service.SettingService
 	legacyForm, err := settingService.GetLegacyInboundForm()
 	if err != nil {
@@ -100,6 +104,9 @@ func (a *XUIController) inbounds(c *gin.Context) {
 
 // clients renders the account-centric Clients page.
 func (a *XUIController) clients(c *gin.Context) {
+	if redirectSalesPage(c) {
+		return
+	}
 	html(c, "clients.html", "pages.clients.title", nil)
 }
 

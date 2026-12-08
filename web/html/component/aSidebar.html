@@ -1,18 +1,22 @@
 {{define "component/sidebar/content"}}
 <template>
-    <nav class="bo-rail" :class="{ 'bo-rail--collapsed': collapsed }"
+    <nav class="bo-rail" :class="{ 'bo-rail--collapsed': collapsed, 'bo-rail--mobile-open': mobileOpen }"
         aria-label='{{ i18n "menu.navigation"}}'>
+        <button type="button" class="bo-mobile-nav-toggle" @click="mobileOpen = !mobileOpen" :aria-expanded="mobileOpen" aria-label='{{ i18n "menu.navigation" }}'><a-icon :type="mobileOpen ? 'close' : 'menu'"></a-icon></button>
+        <button v-if="mobileOpen" type="button" class="bo-mobile-nav-backdrop" @click="mobileOpen = false" aria-label='{{ i18n "close" }}'></button>
+        {{ if not .reseller.isReseller }}
         <div class="bo-rail-brand">
             <a href="{{ .base_path }}panel/" aria-label="STARGATE-UI">
                 <img src="{{ .base_path }}assets/img/logo.png" alt="STARGATE-UI" />
             </a>
         </div>
 
+        {{ end }}
         <div class="bo-rail-nav">
             <a v-for="tab in tabs" :key="tab.key" class="bo-rail-item"
                 :class="{ 'is-active': isActive(tab.key) }" :href="tab.key"
                 :aria-current="isActive(tab.key) ? 'page' : false"
-                :title="collapsed ? tab.title : false"
+                :title="tab.title" :aria-label="tab.title"
                 @click.prevent="openLink(tab.key)">
                 <a-icon :type="tab.icon"></a-icon>
                 <span v-text="tab.title"></span>
@@ -57,6 +61,14 @@
                         title: '{{ i18n "menu.dashboard"}}'
                     },
                     {{ end }}
+                    {{ if or .root .sales_reseller }}
+                    {
+                        key: '{{ .base_path }}panel/sales',
+                        icon: 'shop',
+                        title: '{{ i18n "sales.title"}}'
+                    },
+                    {{ end }}
+                    {{ if not .sales_reseller }}
                     {{ if .perms.accessInbounds }}
                     {
                         key: '{{ .base_path }}panel/inbounds',
@@ -70,6 +82,7 @@
                         icon: 'idcard',
                         title: '{{ i18n "menu.clients"}}'
                     },
+                    {{ end }}
                     {{ end }}
                     {{ if .perms.accessPanelSettings }}
                     {
@@ -113,12 +126,26 @@
                     },
                 ],
                 requestUri: '{{ .request_uri }}',
+                mobileOpen: false,
                 collapsed: JSON.parse(localStorage.getItem(SIDEBAR_COLLAPSED_KEY)) === true,
                 collapseLabel: '{{ i18n "menu.collapse"}}',
                 expandLabel: '{{ i18n "menu.expand"}}',
             }
         },
+        mounted() {
+            document.addEventListener('click',this.closeMobileOutside);
+            document.addEventListener('keydown',this.closeMobileEscape);
+            window.addEventListener('resize',this.closeMobileWide);
+        },
+        beforeDestroy() {
+            document.removeEventListener('click',this.closeMobileOutside);
+            document.removeEventListener('keydown',this.closeMobileEscape);
+            window.removeEventListener('resize',this.closeMobileWide);
+        },
         methods: {
+            closeMobileOutside(event) { if (this.mobileOpen && !this.$el.contains(event.target)) this.mobileOpen = false; },
+            closeMobileEscape(event) { if (this.mobileOpen && event.key === 'Escape') { this.mobileOpen = false; this.$nextTick(() => this.$el.querySelector('.bo-mobile-nav-toggle').focus()); } },
+            closeMobileWide() { if (window.innerWidth > 700) this.mobileOpen = false; },
             // The active tab used to be handed to ant's a-menu as selected-keys.
             // With plain anchors we compare against the request URI ourselves.
             // Trailing slashes vary between the emitted keys and the served URI,
@@ -128,6 +155,7 @@
                 return norm(key) === norm(this.requestUri);
             },
             openLink(key) {
+                this.mobileOpen = false;
                 return key.startsWith('http') ?
                     window.open(key) :
                     location.href = key

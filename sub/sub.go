@@ -349,6 +349,10 @@ func (s *Server) Start() (err error) {
 	if err != nil {
 		return err
 	}
+	domain, err := s.settingService.GetSubDomain()
+	if err != nil {
+		return err
+	}
 
 	listenAddr := net.JoinHostPort(listen, strconv.Itoa(port))
 	listener, err := net.Listen("tcp", listenAddr)
@@ -364,7 +368,11 @@ func (s *Server) Start() (err error) {
 				// restart. See network.CertReloader.
 				GetCertificate: certReloader.GetCertificate,
 			}
-			listener = network.NewAutoHttpsListener(listener)
+			var httpsAuthority string
+			if domain != "" {
+				httpsAuthority = net.JoinHostPort(domain, strconv.Itoa(port))
+			}
+			listener = network.NewAutoHttpsListenerForHost(listener, httpsAuthority)
 			listener = tls.NewListener(listener, c)
 			logger.Info("Sub server running HTTPS on", listener.Addr())
 		} else {

@@ -28,10 +28,12 @@ func NewAPIController(g *gin.RouterGroup, customGeo *service.CustomGeoService) *
 // checkAPIAuth is a middleware that returns 404 for unauthenticated API requests
 // to hide the existence of API endpoints from unauthorized users
 func (a *APIController) checkAPIAuth(c *gin.Context) {
-	if !session.IsLogin(c) {
+	user := session.GetLoginUser(c)
+	if user == nil {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
+	SetAuditActor(c, user)
 	c.Next()
 }
 
@@ -74,4 +76,9 @@ func (a *APIController) initRouter(g *gin.RouterGroup, customGeo *service.Custom
 // BackuptoTgbot sends a backup of the panel data to Telegram bot admins.
 func (a *APIController) BackuptoTgbot(c *gin.Context) {
 	a.Tgbot.SendBackupToAdmins()
+}
+
+func (a *APIController) ApplySalesRuntime(radius *service.RadiusService) {
+	var runtime InboundController
+	runtime.processSales(radius)
 }

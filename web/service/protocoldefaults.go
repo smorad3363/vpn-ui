@@ -124,14 +124,11 @@ func protocolSettingDefaults(protocol model.Protocol) []settingDefault {
 	case model.OPENVPN:
 		// Inbound.OpenvpnSettings
 		return []settingDefault{
-			def("udpEnable", true),
+			def("udpEnable", false),
 			def("tcpEnable", true),
 			def("tcpPort", 1194),
-			// The one field where the JS constructor (false: TCP and UDP share
-			// inbound.Port) and fromJson (true: TCP gets its own tcpPort) disagree. The
-			// constructor is what the Add form starts from, so it is what a caller who
-			// omits the key gets, and it is also the reading that cannot collide with
-			// another inbound already holding 1194.
+			// New TCP inbounds use inbound.Port. Existing inbounds with a
+			// separately configured TCP port keep using tcpPort.
 			def("separatePorts", false),
 			def("tlsUseFile", false),
 			def("caCertFile", ""),

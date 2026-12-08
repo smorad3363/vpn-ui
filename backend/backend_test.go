@@ -41,15 +41,21 @@ func startBusyBinary(t *testing.T, dir string) (string, *exec.Cmd) {
 		_, _ = cmd.Process.Wait()
 	})
 
-	// Start returns once the fork is done, which can precede the execve landing.
+	// Check the actual kernel invariant, not a textual /proc symlink. The
+	// runner can use a different mount namespace or canonical temp path.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		link, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", cmd.Process.Pid))
-		if err == nil && link == dest {
+		f, err := os.OpenFile(dest, os.O_WRONLY, 0)
+		if errors.Is(err, syscall.ETXTBSY) {
 			return dest, cmd
 		}
+		if err != nil {
+			t.Fatalf("probe executing binary: %v", err)
+		}
+		_ = f.Close()
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for the fake daemon to exec %s", dest)
+			link, linkErr := os.Readlink(fmt.Sprintf("/proc/%d/exe", cmd.Process.Pid))
+			t.Fatalf("kernel did not mark fake daemon busy: %s (exe %q, %v)", dest, link, linkErr)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -71,7 +77,7 @@ func TestWriteFileAtomicOverRunningBinary(t *testing.T) {
 	f, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err == nil {
 		_ = f.Close()
-		t.Skip("kernel did not mark the running binary busy; nothing to prove")
+		t.Fatal("running binary was no longer busy after readiness check")
 	}
 	if !errors.Is(err, syscall.ETXTBSY) {
 		t.Fatalf("in-place overwrite: got %v; want ETXTBSY", err)

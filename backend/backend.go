@@ -332,3 +332,8 @@ func extractRegularFile(target string, tr io.Reader, mode os.FileMode) error {
 	}
 	return WriteFileAtomic(target, data, mode)
 }
+
+// RecoveryAsset opens the bundled original so recovery can retain modified local files.
+func RecoveryAsset(name string) (io.ReadCloser, error) {
+	return bundleFS.Open(archDir() + "/" + name)
+}

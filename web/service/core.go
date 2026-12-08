@@ -1227,6 +1227,7 @@ func (s *CoreService) runProvisionSteps(emit func(ProvisionStep), cores []string
 	// binary being present (daemonInstalled), so extracting the whole bundle would
 	// report every core installed however few the operator picked.
 	if backend.Available() {
+		inboundBundleMu.Lock()
 		wanted := daemonsFor(target)
 		files, exErr := backend.ExtractOnly(wanted)
 		emit(ProvisionStep{Name: "extract bundled daemons", OK: exErr == nil, Msg: filesMsg(files, exErr)})
@@ -1249,6 +1250,8 @@ func (s *CoreService) runProvisionSteps(emit func(ProvisionStep), cores []string
 			plErr := backend.LinkPluginDir()
 			emit(ProvisionStep{Name: "link pppd plugin dir", OK: plErr == nil, Msg: msgOrOK(plErr)})
 		}
+
+		inboundBundleMu.Unlock()
 
 		// SSTP accel-ppp bundle (G1). accel-pppd is a relocatable tree like pppd (it
 		// dlopens the sstp/radius/auth modules + their deps), so extract it and point
