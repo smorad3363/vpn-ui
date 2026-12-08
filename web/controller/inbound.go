@@ -2431,8 +2431,8 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 		return
 	}
 	proto := c.Param("proto") // "udp" or "tcp"
-	if proto != "tcp" {
-		c.Status(http.StatusNotFound)
+	if proto != "udp" && proto != "tcp" {
+		jsonMsg(c, "Invalid protocol, must be udp or tcp", nil)
 		return
 	}
 
