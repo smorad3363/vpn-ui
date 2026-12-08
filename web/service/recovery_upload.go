@@ -188,7 +188,7 @@ func checkUploadedRecovery(manifest RecoveryManifest) error {
 	if err != nil {
 		return err
 	}
-	if manifest.Format != 2 || manifest.Executable != exe || manifest.Database != filepath.Clean(config.GetDBPath()) {
+	if manifest.Executable != exe || manifest.Database != filepath.Clean(config.GetDBPath()) {
 		return errors.New("select a portable ZIP for this installation path")
 	}
 	for key, value := range manifest.Env {

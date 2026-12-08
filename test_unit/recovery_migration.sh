@@ -29,8 +29,9 @@ import sys
 root = Path(sys.argv[1])
 data = (root / "previous.zip").read_bytes()
 manifest = {"id": "fixture", "displayName": "previous", "zip": True, "parts": []}
-split = len(data) // 2
-for i, part in enumerate((data[:split], data[split:]), 1):
+part_size = min(45 * 2**20, (len(data) + 1) // 2)
+for i, offset in enumerate(range(0, len(data), part_size), 1):
+    part = data[offset:offset + part_size]
     name = f"{i:03d}_previous.zip.{i:03d}"
     (root / name).write_bytes(part)
     manifest["parts"].append({"name": name, "size": len(part), "sha256": sha256(part).hexdigest()})
