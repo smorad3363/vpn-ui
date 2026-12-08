@@ -18,6 +18,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 	webpkg "github.com/mhsanaei/3x-ui/v2/web"
+	"github.com/mhsanaei/3x-ui/v2/web/controller"
 	"github.com/mhsanaei/3x-ui/v2/web/locale"
 	"github.com/mhsanaei/3x-ui/v2/web/middleware"
 	"github.com/mhsanaei/3x-ui/v2/web/network"
@@ -71,6 +72,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	gin.SetMode(gin.ReleaseMode)
 
 	engine := gin.Default()
+	engine.Use(controller.AuditSubscriptionRequests())
 
 	subDomain, err := s.settingService.GetSubDomain()
 	if err != nil {
@@ -283,6 +285,9 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		SubJsonFragment, SubJsonNoises, SubJsonMux, SubJsonRules, SubTitle, SubSupportUrl,
 		SubProfileUrl, SubAnnounce, SubEnableRouting, SubRoutingRules,
 		SubGuideEnable, SubGuideText, renewalEnable, renewalPayment, renewalPlans)
+	if LinksPath != "/" {
+		engine.NoRoute(s.sub.legacyRootOpenVPN)
+	}
 
 	return engine, nil
 }

@@ -121,6 +121,10 @@ func (s *SubService) resolveTraffic(inbound *model.Inbound, email string) (traff
 
 // GetSubs retrieves subscription links for a given subscription ID and host.
 func (s *SubService) GetSubs(subId string, host string) ([]string, int64, xray.ClientTraffic, error) {
+	return s.getSubs(subId, host, false)
+}
+
+func (s *SubService) getSubs(subId, host string, requireOpenVPN bool) ([]string, int64, xray.ClientTraffic, error) {
 	s = s.forResponse()
 	s.address = host
 	var result []string
@@ -136,6 +140,7 @@ func (s *SubService) GetSubs(subId string, host string) ([]string, int64, xray.C
 	}
 
 	s.datepicker = s.resolveDatepicker()
+	hasOpenVPN := false
 	for _, inbound := range inbounds {
 		clients, err := s.inboundService.GetClients(inbound)
 		if err != nil {
@@ -154,6 +159,7 @@ func (s *SubService) GetSubs(subId string, host string) ([]string, int64, xray.C
 		}
 		for _, client := range clients {
 			if client.Enable && client.SubID == subId {
+				hasOpenVPN = hasOpenVPN || inbound.Protocol == model.OPENVPN
 				// Count every matching client's usage so the subscriber page shows the
 				// account's remaining traffic/days for ALL protocols, including ones with
 				// no raw link (wg-c/awg deliver via the Clash sub and gre via the page's
@@ -168,6 +174,9 @@ func (s *SubService) GetSubs(subId string, host string) ([]string, int64, xray.C
 		}
 	}
 
+	if requireOpenVPN && !hasOpenVPN {
+		return nil, 0, traffic, common.NewError("No enabled OpenVPN client for subscription")
+	}
 	return result, usage.lastOnline, usage.result(), nil
 }
 

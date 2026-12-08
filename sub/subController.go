@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -123,6 +125,30 @@ func (a *SUBController) initRouter(g *gin.RouterGroup) {
 
 // subs handles HTTP requests for subscription links, returning either HTML page or base64-encoded subscription data.
 func (a *SUBController) subs(c *gin.Context) {
+	a.renderSubscription(c, c.Param("subid"), false)
+}
+
+var legacyOpenVPNSubID = regexp.MustCompile(`^[A-Za-z0-9_-]{16}$`)
+
+// Some OpenVPN integrations append the generated subscription ID directly to
+// the listener URL. Keep that read-only form on the subscription listener.
+func (a *SUBController) legacyRootOpenVPN(c *gin.Context) {
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		return
+	}
+	subID := strings.TrimPrefix(c.Request.URL.Path, "/")
+	if legacyOpenVPNSubID.MatchString(subID) {
+		a.renderSubscription(c, subID, true)
+	}
+}
+
+func (a *SUBController) renderSubscription(c *gin.Context, subId string, rootOpenVPN bool) {
+	scheme, host, hostWithPort, hostHeader := a.subService.ResolveRequest(c)
+	subs, lastOnline, traffic, err := a.subService.getSubs(subId, host, rootOpenVPN)
+	if rootOpenVPN && err != nil {
+		// Keep Gin's ordinary 404 when this ID has no enabled OpenVPN client.
+		return
+	}
 	// The HTML subscription page contains live account quota/expiry and must never
 	// be replayed from a browser or intermediary cache after a renewal. Raw
 	// subscription responses get the same policy through ApplyCommonHeaders below,
@@ -131,9 +157,6 @@ func (a *SUBController) subs(c *gin.Context) {
 	c.Writer.Header().Set("Pragma", "no-cache")
 	c.Writer.Header().Set("Expires", "0")
 
-	subId := c.Param("subid")
-	scheme, host, hostWithPort, hostHeader := a.subService.ResolveRequest(c)
-	subs, lastOnline, traffic, err := a.subService.GetSubs(subId, host)
 	// An empty link list is NOT an error: an account whose only inbounds are wg-c/awg
 	// has real usage and a real expiry to report, but no single-line raw form (its
 	// config comes from the Clash sub). Erroring here would hide the traffic/days page
@@ -214,7 +237,15 @@ func (a *SUBController) subs(c *gin.Context) {
 		header := fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", traffic.Up, traffic.Down, traffic.Total, traffic.ExpiryTime/1000)
 		profileUrl := a.subProfileUrl
 		if profileUrl == "" {
-			profileUrl = fmt.Sprintf("%s://%s%s", scheme, hostWithPort, c.Request.RequestURI)
+			requestURI := c.Request.RequestURI
+			if rootOpenVPN {
+				canonical := url.URL{
+					Path:     strings.TrimRight(a.subPath, "/") + "/" + subId,
+					RawQuery: c.Request.URL.RawQuery,
+				}
+				requestURI = canonical.RequestURI()
+			}
+			profileUrl = fmt.Sprintf("%s://%s%s", scheme, hostWithPort, requestURI)
 		}
 		a.ApplyCommonHeaders(c, header, a.updateInterval, a.subTitle, a.subSupportUrl, profileUrl, a.subAnnounce, a.subEnableRouting, a.subRoutingRules)
 
