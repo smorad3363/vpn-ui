@@ -337,7 +337,7 @@ An in-place installation takes a pre-upgrade database and binary snapshot. Use t
 
 Under **Panel settings → Telegram Bot**, enable the bot and save its token and private admin chat IDs. The panel queues the first full backup after you save these settings. Set the interval in minutes in **Full backup**. Periodic reports, archived API logs, login notifications and expiry reminders have separate controls.
 
-The portable ZIP stores the database, protocol identities, certificate files and custom assets. Installed copies matching the bundled software are omitted. Telegram uses host and Tehran time in filenames, grouped 45 MiB parts for larger backups, and a final parts manifest. Delivered recovery copies expire after 24 hours. Enable request logs to include the compressed daily archives.
+The portable ZIP stores the database, protocol identities, certificate files and custom assets. Installed copies matching the bundled software are omitted. Telegram uses host and Tehran time in filenames, grouped 45 MiB parts for larger backups, and a final parts manifest. Delivered recovery copies expire after 24 hours. API request archives remain locally searchable for 30 days, including after upload. Diagnostic logs use the same age window and their configured disk budget. Enable request logs to include the compressed daily archives.
 
 On a blank server, verify a complete bundle or the downloaded parts beside their manifest before installing any panel data. A verified manifest lists addresses and listeners that may need matching network configuration. Keep each customer's public hostname, port and TLS or VPN identity when moving DNS or an external tunnel.
 

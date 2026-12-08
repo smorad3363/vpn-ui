@@ -18,7 +18,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/config"
 )
 
-const retention = 24 * time.Hour
+const retention = 30 * 24 * time.Hour
 
 // The active files and their sealed archives share a single configured budget.
 func logBudget() int64 {
@@ -191,7 +191,8 @@ func (l *rotatingLog) prune(headroom int64) error {
 		if !strings.HasSuffix(path, ".sent.zip") && l.preserve.Load() {
 			continue
 		}
-		if total <= l.budget && time.Since(stat.ModTime()) < retention {
+		// Keep the full audit window, including archives already delivered to Telegram.
+		if (l.name == "requests.jsonl" || total <= l.budget) && time.Since(stat.ModTime()) < retention {
 			continue
 		}
 		if err := os.Remove(path); err != nil {

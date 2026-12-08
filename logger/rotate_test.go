@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRotatingLogKeepsHistoryAcrossReopen(t *testing.T) {
@@ -49,5 +50,29 @@ func TestRotatingLogKeepsHistoryAcrossReopen(t *testing.T) {
 	}
 	if len(entries) < 2 || total > writer.budget {
 		t.Fatalf("rotation did not meet its budget: %d bytes in %d files", total, len(entries))
+	}
+}
+
+func TestAPIAuditWindowSurvivesUploadAndSizePressure(t *testing.T) {
+	l := &rotatingLog{dir: t.TempDir(), name: "requests.jsonl", budget: 1}
+	for _, tc := range []struct {
+		name string
+		age  int
+		keep bool
+	}{{"old.sent", 31, false}, {"recent.sent", 29, true}, {"recent", 1, true}} {
+		path := l.path() + "." + tc.name + ".zip"
+		if err := os.WriteFile(path, []byte("archived"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		modified := time.Now().Add(-time.Duration(tc.age) * 24 * time.Hour)
+		if err := os.Chtimes(path, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.prune(0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); (err == nil) != tc.keep {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
 	}
 }
