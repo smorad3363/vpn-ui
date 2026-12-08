@@ -21,7 +21,7 @@
 <a-modal id="account-info-modal" v-model="accountInfoModal.visible"
   :title='accountInfoModal.row ? accountInfoModal.row.email : "{{ i18n "pages.clients.accountInfo" }}"'
   :closable="true" :mask-closable="true" :class="themeSwitcher.currentTheme"
-  :footer="null" :width="1000">
+  :footer="null" :width="1000" wrap-class-name="bo-client-account-dialog">
   <div class="ai-dos" v-if="accountInfoModal.row">
 
     <!-- ============ the account, pinned ============ -->

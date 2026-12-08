@@ -1,0 +1,107 @@
+name: Build isolated UI preview
+on:
+  push:
+    branches:
+      - preview/clients-responsive
+permissions:
+  contents: write
+concurrency:
+  group: clients-responsive-preview
+  cancel-in-progress: true
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/preview/clients-responsive'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.0'
+          cache: true
+      - name: Focused regression tests
+        env:
+          VPNUI_LOG_FOLDER: ${{ runner.temp }}/preview-logs
+        run: |
+          set -euo pipefail
+          mkdir -p "$VPNUI_LOG_FOLDER"
+          bash -n deploy.sh
+          node test_unit/export_test/export.test.js
+          node test_unit/export_test/model.test.js
+          go test ./sub -run '^TestSubscriptionHTMLAssetsAtEveryBasePath$' -count=1
+      - name: Cache fingerprints
+        id: fingerprints
+        run: |
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          echo "go=$(go version | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore Xray core
+        id: core-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            corebundle/core/amd64/xray
+            .ci-cache/core.sha256
+          key: core-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fingerprints.outputs.go }}-${{ hashFiles('third_party/Xray-core/**', 'build/core/build.sh', 'build/lib/**', 'build/ci-dependencies.sh') }}
+      - name: Restore native daemon bundle
+        id: backend-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            backend/bin/amd64
+            .ci-cache/backend.sha256
+          key: native-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fingerprints.outputs.week }}-${{ hashFiles('build/backend/**', 'build/lib/**', 'third_party/telemt/**', 'build/ci-dependencies.sh') }}
+      - name: Restore geo assets
+        id: geo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            corebundle/core/*.dat
+            corebundle/core/geo.stamp
+            .ci-cache/geo.sha256
+          key: geo-v2-${{ runner.os }}-${{ steps.fingerprints.outputs.day }}-${{ hashFiles('build/core/build.sh') }}
+          restore-keys: |
+            geo-v2-${{ runner.os }}-
+      - name: Build or verify cached dependencies
+        run: bash build/ci-dependencies.sh
+      - name: Save validated Xray core
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            corebundle/core/amd64/xray
+            .ci-cache/core.sha256
+          key: ${{ steps.core-cache.outputs.cache-primary-key }}
+      - name: Save validated native bundle
+        if: steps.backend-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            backend/bin/amd64
+            .ci-cache/backend.sha256
+          key: ${{ steps.backend-cache.outputs.cache-primary-key }}
+      - name: Save validated geo assets
+        if: steps.geo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            corebundle/core/*.dat
+            corebundle/core/geo.stamp
+            .ci-cache/geo.sha256
+          key: ${{ steps.geo-cache.outputs.cache-primary-key }}
+      - name: Build full panel
+        run: |
+          set -euo pipefail
+          ./build.sh --skip-core --skip-bundle --arch amd64
+          test "$(build/out/stargate-ui-amd64 -v)" = "$(tr -d '[:space:]' < config/version)"
+      - name: Publish preview only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="v$(tr -d '[:space:]' < config/version)"
+          [[ "$VERSION" == v1.10.0-rc.8-ui.* ]]
+          test -s build/out/stargate-ui-amd64
+          (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
+          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title "$VERSION (UI preview)" --notes "Isolated UI preview; source $GITHUB_SHA. Not promoted to main. Browser acceptance pending."

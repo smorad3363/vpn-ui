@@ -1,6 +1,7 @@
 (() => {
     const drawer = document.getElementById('panel-alerts');
     const bell = document.querySelector('.panel-alert-bell');
+    if (!drawer || !bell) return;
     const count = document.getElementById('panel-alert-count');
     const rows = document.getElementById('panel-alert-rows');
     const api = drawer.dataset.api;
