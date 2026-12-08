@@ -29,6 +29,7 @@ jobs:
           bash -n deploy.sh
           node test_unit/export_test/export.test.js
           node test_unit/export_test/model.test.js
+          node test_unit/client_preview_test.js
           go test ./sub -run '^TestSubscriptionHTMLAssetsAtEveryBasePath$' -count=1
       - name: Cache fingerprints
         id: fingerprints

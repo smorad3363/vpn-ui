@@ -5,5 +5,5 @@ Base: RC8 + subscription asset fix 08c22246b67ec295eb8552af5bffd27e40283667. Do 
 Install after preview asset publication:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/preview/clients-responsive/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.8-ui.1 bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/preview/clients-responsive/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.8-ui.2 bash
 ```

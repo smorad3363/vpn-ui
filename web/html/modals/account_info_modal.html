@@ -187,7 +187,9 @@
                 </div>
                 <div class="ai-kv" v-if="card.password && !card.hideUserPass">
                   <span class="k">{{ i18n "password" }}</span>
-                  <span class="v mono">[[ card.password ]]</span>
+                  <span class="v mono">[[ revealPassword === card ? card.password : '••••••••' ]]</span>
+                  <a-button size="small" :icon="revealPassword === card ? 'eye-invisible' : 'eye'" aria-label='{{ i18n "password" }}' @click="revealPassword = revealPassword === card ? null : card"></a-button>
+                  <a-button size="small" icon="copy" aria-label='{{ i18n "copy" }}' @click="copy(card.password)"></a-button>
                 </div>
                 <div class="ai-kv" v-if="card.uuid">
                   <span class="k">ID</span><span class="v mono">[[ card.uuid ]]</span>
@@ -284,6 +286,11 @@
       // The owning page. Every lookup here (inbounds, stats, exports) belongs to it.
       app: null,
       exporting: '',
+      revealPassword: null,
+    },
+    watch: {
+      'accountInfoModal.visible'() { this.revealPassword = null; },
+      'accountInfoModal.open'() { this.revealPassword = null; },
     },
     computed: {
       row() { return this.accountInfoModal.row; },

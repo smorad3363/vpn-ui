@@ -1,3 +1,101 @@
+{{ define "component/clientsMembershipList" }}
+<div class="bo-mb-list">
+                      <template v-for="record in accountInbounds(row)">
+                        <div class="bo-mb" :key="record.id"
+                          :class="{ off: !membershipEnabled(row, record) }"
+                          v-for="client in accountClientIn(row, record)">
+                          <div class="bo-mb-id">
+                            <!-- Live ON THIS INBOUND, not "this account is live
+                                 somewhere". The lamp above the expander answers the
+                                 account-wide question; repeating that answer here lit
+                                 every membership of a customer connected over one of
+                                 them. A hollow lamp means this inbound saw no traffic
+                                 last tick; a ringed one means it did. -->
+                            <a-tooltip>
+                              <template slot="title">
+                                [[ membershipOnlineText(record, client.email) ]]
+                              </template>
+                              <span class="bo-mb-lamp"
+                                :class="membershipLampClass(record, client.email)"></span>
+                            </a-tooltip>
+                            <a-tag :style="{ margin: '0' }" class="bo-proto"
+                              :class="'bo-proto--' + protocolFamily(record.protocol)">
+                              [[ ProtocolLabels[record.protocol] || record.protocol ]]
+                            </a-tag>
+                            <span class="bo-mb-name">[[ record.remark || ('#' + record.id) ]]</span>
+                            <span class="bo-mb-port">:[[ record.port ]]</span>
+                          </div>
+
+                          <!-- What the operator hands the customer FOR THIS INBOUND,
+                               which is a different artifact per protocol family: the
+                               share link a client imports, or the login pair a
+                               dial-in protocol authenticates with. Both are
+                               per-inbound, which is why neither can be shown once on
+                               the account row above. -->
+                          <div class="bo-mb-cred" v-if="membershipCredentials(record, client).length">
+                            <a-tooltip v-for="cred in membershipCredentials(record, client)" :key="cred.key">
+                              <template slot="title">
+                                [[ cred.label ]] &middot; {{ i18n "copy" }}
+                                <div class="bo-mb-cred-full">[[ cred.key === 'pass' ? '••••••••' : cred.value ]]</div>
+                              </template>
+                              <span class="bo-mb-cred-one" @click="copyText(cred.value)">
+                                <span class="bo-mb-cred-k">[[ cred.short ]]</span>
+                                <span class="bo-mb-cred-v">[[ cred.key === 'pass' ? '••••••••' : cred.value ]]</span>
+                                <a-icon type="copy"></a-icon>
+                              </span>
+                            </a-tooltip>
+                          </div>
+                          <span v-else class="bo-mb-cred"></span>
+
+                          <!-- This inbound's own bytes, except where the core cannot
+                               say. Xray counts per ACCOUNT with no inbound in the
+                               stat name, so for a vmess/vless/trojan/... membership
+                               the figure is the account's unattributed remainder,
+                               shared with every other Xray inbound serving it. That
+                               is marked rather than hidden: the alternative was a
+                               zero, which reads as "never used" and is false. -->
+                          <a-popover :overlay-class-name="themeSwitcher.currentTheme">
+                            <template slot="content">
+                              <table cellpadding="2">
+                                <tr>
+                                  <td>&uarr; [[ sizeFormat(getInboundUpStats(record, client.email)) ]]</td>
+                                  <td>&darr; [[ sizeFormat(getInboundDownStats(record, client.email)) ]]</td>
+                                </tr>
+                                <tr>
+                                  <td>{{ i18n "pages.inbounds.allTimeTraffic" }}</td>
+                                  <td>[[ sizeFormat(getInboundAllTime(record, client.email)) ]]</td>
+                                </tr>
+                                <tr v-if="isSharedStats(record, client.email)">
+                                  <td colspan="2" class="bo-mb-shared-note">
+                                    {{ i18n "pages.clients.sharedUsageHint" }}
+                                  </td>
+                                </tr>
+                              </table>
+                            </template>
+                            <div class="bo-mb-use">
+                              <b>[[ sizeFormat(getInboundSumStats(record, client.email)) ]]</b>
+                              <span v-if="isSharedStats(record, client.email)"
+                                class="bo-mb-shared">{{ i18n "pages.clients.sharedUsage" }}</span>
+                            </div>
+                          </a-popover>
+
+                          <div class="bo-mb-actions">
+                            <a-space :size="10">
+                              <!-- Per-inbound, unlike the row above: it takes the
+                                   account off ONE inbound and leaves the rest
+                                   serving it. -->
+                              <a-tooltip>
+                                <template slot="title">{{ i18n "pages.inbounds.enable" }}</template>
+                                <a-switch size="small" :checked="!!client.enable"
+                                  @change="v => switchEnableClient(record.id, client, v)"></a-switch>
+                              </a-tooltip>
+                              {{template "component/clientActionIcons"}}
+                            </a-space>
+                          </div>
+                        </div>
+                      </template>
+                    </div>
+{{ end }}
 {{ template "page/head_start" .}}
 {{ template "page/head_end" .}}
 
@@ -87,8 +185,8 @@
                     </a-menu>
                   </a-dropdown>
 
-                  <a-dropdown>
-                    <a-button icon="ellipsis"></a-button>
+                  <a-dropdown :trigger="['click']">
+                    <a-button icon="ellipsis" aria-label='{{ i18n "info" }}'></a-button>
                     <a-menu slot="overlay" :class="themeSwitcher.currentTheme"
                       @click="e => clickPageAction(e)">
                       <!-- Refused for a reseller: it cannot be narrowed to the
@@ -301,102 +399,7 @@
                        The v-for alias is called `record` because clientActionIcons
                        reads `record` as the inbound its client belongs to. -->
                   <template slot="expandedRowRender" slot-scope="row">
-                    <div class="bo-mb-list">
-                      <template v-for="record in accountInbounds(row)">
-                        <div class="bo-mb" :key="record.id"
-                          :class="{ off: !membershipEnabled(row, record) }"
-                          v-for="client in accountClientIn(row, record)">
-                          <div class="bo-mb-id">
-                            <!-- Live ON THIS INBOUND, not "this account is live
-                                 somewhere". The lamp above the expander answers the
-                                 account-wide question; repeating that answer here lit
-                                 every membership of a customer connected over one of
-                                 them. A hollow lamp means this inbound saw no traffic
-                                 last tick; a ringed one means it did. -->
-                            <a-tooltip>
-                              <template slot="title">
-                                [[ membershipOnlineText(record, client.email) ]]
-                              </template>
-                              <span class="bo-mb-lamp"
-                                :class="membershipLampClass(record, client.email)"></span>
-                            </a-tooltip>
-                            <a-tag :style="{ margin: '0' }" class="bo-proto"
-                              :class="'bo-proto--' + protocolFamily(record.protocol)">
-                              [[ ProtocolLabels[record.protocol] || record.protocol ]]
-                            </a-tag>
-                            <span class="bo-mb-name">[[ record.remark || ('#' + record.id) ]]</span>
-                            <span class="bo-mb-port">:[[ record.port ]]</span>
-                          </div>
-
-                          <!-- What the operator hands the customer FOR THIS INBOUND,
-                               which is a different artifact per protocol family: the
-                               share link a client imports, or the login pair a
-                               dial-in protocol authenticates with. Both are
-                               per-inbound, which is why neither can be shown once on
-                               the account row above. -->
-                          <div class="bo-mb-cred" v-if="membershipCredentials(record, client).length">
-                            <a-tooltip v-for="cred in membershipCredentials(record, client)" :key="cred.key">
-                              <template slot="title">
-                                [[ cred.label ]] &middot; {{ i18n "copy" }}
-                                <div class="bo-mb-cred-full">[[ cred.key === 'pass' ? '••••••••' : cred.value ]]</div>
-                              </template>
-                              <span class="bo-mb-cred-one" @click="copyText(cred.value)">
-                                <span class="bo-mb-cred-k">[[ cred.short ]]</span>
-                                <span class="bo-mb-cred-v">[[ cred.key === 'pass' ? '••••••••' : cred.value ]]</span>
-                                <a-icon type="copy"></a-icon>
-                              </span>
-                            </a-tooltip>
-                          </div>
-                          <span v-else class="bo-mb-cred"></span>
-
-                          <!-- This inbound's own bytes, except where the core cannot
-                               say. Xray counts per ACCOUNT with no inbound in the
-                               stat name, so for a vmess/vless/trojan/... membership
-                               the figure is the account's unattributed remainder,
-                               shared with every other Xray inbound serving it. That
-                               is marked rather than hidden: the alternative was a
-                               zero, which reads as "never used" and is false. -->
-                          <a-popover :overlay-class-name="themeSwitcher.currentTheme">
-                            <template slot="content">
-                              <table cellpadding="2">
-                                <tr>
-                                  <td>&uarr; [[ sizeFormat(getInboundUpStats(record, client.email)) ]]</td>
-                                  <td>&darr; [[ sizeFormat(getInboundDownStats(record, client.email)) ]]</td>
-                                </tr>
-                                <tr>
-                                  <td>{{ i18n "pages.inbounds.allTimeTraffic" }}</td>
-                                  <td>[[ sizeFormat(getInboundAllTime(record, client.email)) ]]</td>
-                                </tr>
-                                <tr v-if="isSharedStats(record, client.email)">
-                                  <td colspan="2" class="bo-mb-shared-note">
-                                    {{ i18n "pages.clients.sharedUsageHint" }}
-                                  </td>
-                                </tr>
-                              </table>
-                            </template>
-                            <div class="bo-mb-use">
-                              <b>[[ sizeFormat(getInboundSumStats(record, client.email)) ]]</b>
-                              <span v-if="isSharedStats(record, client.email)"
-                                class="bo-mb-shared">{{ i18n "pages.clients.sharedUsage" }}</span>
-                            </div>
-                          </a-popover>
-
-                          <div class="bo-mb-actions">
-                            <a-space :size="10">
-                              <!-- Per-inbound, unlike the row above: it takes the
-                                   account off ONE inbound and leaves the rest
-                                   serving it. -->
-                              <a-tooltip>
-                                <template slot="title">{{ i18n "pages.inbounds.enable" }}</template>
-                                <a-switch size="small" :checked="!!client.enable"
-                                  @change="v => switchEnableClient(record.id, client, v)"></a-switch>
-                              </a-tooltip>
-                              {{template "component/clientActionIcons"}}
-                            </a-space>
-                          </div>
-                        </div>
-                      </template>
-                    </div>
+                    {{ template "component/clientsMembershipList" . }}
                   </template>
                 </a-table>
                 <section v-else class="bo-client-cards" aria-label='{{ i18n "pages.clients.title" }}'>
@@ -458,6 +461,9 @@
                           </a-menu-item>
                         </a-menu>
                       </a-dropdown></div>
+<a-button v-if="isServed(row)" class="bo-client-expand" block :icon="expandedRowKeys.includes(row.email) ? 'up' : 'down'"
+  :aria-expanded="expandedRowKeys.includes(row.email)" @click="toggleCardMemberships(row)">{{ i18n "menu.inbounds" }} ([[ row.memberships.length ]])</a-button>
+<div v-if="expandedRowKeys.includes(row.email)">{{ template "component/clientsMembershipList" . }}</div>
 </article></div>
 <div class="bo-client-card-controls"><a-pagination simple :current="pagination.current" :page-size="pagination.pageSize" :total="pagination.total" @change="(page,size) => onTableChange({current:page,pageSize:size})"></a-pagination><a-select :value="pagination.pageSize" aria-label="Page size" @change="size => onTableChange({current:1,pageSize:size})"><a-select-option v-for="size in [20,50,100,200]" :key="size" :value="size">[[ size ]] / page</a-select-option></a-select></div>
 </section>
@@ -622,6 +628,11 @@
         const content = this.$el.querySelector('.bo-content');
         if (content) this.clientsWidth = content.clientWidth - 36;
       },
+      toggleCardMemberships(row) {
+        const open = this.expandedRowKeys.includes(row.email);
+        this.expandedRowKeys = this.expandedRowKeys.filter(key => key !== row.email);
+        if (!open) this.expandedRowKeys.push(row.email);
+      },
       selectCard(row,checked) {
         const keys = this.selectedEmails.filter(email => email !== row.email);
         if (checked) keys.push(row.email);
@@ -630,10 +641,15 @@
       quickIcon(row) {
         const m = row.memberships || [];
         if (m.length !== 1) return 'appstore';
-        return String(m[0].protocol).toLowerCase() === 'openvpn' ? 'download' : 'qrcode';
+        if (String(m[0].protocol).toLowerCase() === 'openvpn') return 'download';
+        const records = this.accountInbounds(row);
+        return records.length === 1 && records[0].hasLink() ? 'link' : 'qrcode';
       },
       quickLabel(row) {
-        return this.quickIcon(row) === 'download' ? '.ovpn' : '{{ i18n "pages.inbounds.config" }}';
+        const icon = this.quickIcon(row);
+        if (icon === 'download') return '.ovpn';
+        if (icon === 'link') return '{{ i18n "pages.clients.shareLink" }}';
+        return '{{ i18n "pages.index.config" }}';
       },
       async quickConfig(row) {
         const records = this.accountInbounds(row);

@@ -2821,3 +2821,19 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .clients-page .bo-client-cards{padding:6px}.clients-page .bo-client-card-grid{grid-template-columns:1fr}
 .bo-client-account-dialog .ant-modal{width:100%!important;max-width:100%;margin:0;top:0;padding:0}.bo-client-account-dialog .ant-modal-content{min-height:100vh;min-height:100dvh;border-radius:0}.bo-client-account-dialog .ant-modal-body{padding:12px}.bo-client-account-dialog .ai-dos{grid-template-columns:minmax(0,1fr)}
 }
+
+.bo-mobile-nav-backdrop{display:none}
+.clients-page .bo-client-expand{min-height:36px;margin-top:3px}
+.clients-page .bo-client-card .bo-mb-list,.clients-page .bo-client-card .bo-mb{min-width:0;max-width:100%}
+.clients-page .bo-client-card .bo-mb{padding:10px;gap:8px;align-items:flex-start}
+.clients-page .bo-client-card .bo-mb-id,.clients-page .bo-client-card .bo-mb-cred{flex:1 1 100%;max-width:100%}
+.clients-page .bo-client-card .bo-mb-actions{flex:1 1 100%;margin-inline-start:0;min-width:0}
+.clients-page .bo-client-card .bo-mb-actions .ant-space,.clients-page .bo-client-card .bo-client-actions{flex-wrap:wrap}
+.clients-page .bo-client-card .bo-mb-actions .ant-btn{min-height:40px}
+@media(max-width:700px){
+.bo-rail.bo-rail--mobile-open{box-shadow:none}
+.bo-rail.bo-rail--mobile-open .bo-mobile-nav-backdrop{display:block;position:fixed;inset-block:0;inset-inline-start:min(250px,85vw);inset-inline-end:0;background:#0006;border:0;padding:0;cursor:pointer}
+.bo-client-account-dialog .ai-side,.bo-client-account-dialog .ai-mem{min-width:0}
+.bo-client-account-dialog .ai-item-h{flex-wrap:wrap;min-width:0}
+.bo-client-account-dialog .ai-btns .ant-btn{min-height:40px}
+}
