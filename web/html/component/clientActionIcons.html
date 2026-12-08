@@ -8,6 +8,19 @@
      `client` (the account's entry in it). -->
   <div class="bo-client-actions">
     <openvpn-download v-if="record.isOpenvpn" :record="record" :email="client.email"></openvpn-download>
+    {{ template "component/clientActionIconsRest" }}
+  </div>
+{{ end }}
+
+{{ define "component/clientsMembershipActionIcons" }}
+  <div class="bo-client-actions">
+    <openvpn-download v-if="record.isOpenvpn" :record="record" :email="client.email"
+      :exclude-tcp="hasDirectOpenvpn(row, record)"></openvpn-download>
+    {{ template "component/clientActionIconsRest" }}
+  </div>
+{{ end }}
+
+{{ define "component/clientActionIconsRest" }}
     <a-tooltip>
       <template slot="title">{{ i18n "qrCode" }}</template>
       <!-- MTProto used to need a per-client mode check here. The modes are the
@@ -60,20 +73,19 @@
         <a-icon :style="{ cursor: 'pointer' }" class="delete-icon" type="disconnect" v-if="isRemovable(record.id)"></a-icon>
       </a-popconfirm>
     </a-tooltip>
-  </div>
 {{end}}
 
 {{define "component/openvpnDownload"}}
 <script>
   Vue.component('openvpn-download', {
-    props: ['record', 'email'],
+    props: { record: { required: true }, email: { required: true }, excludeTcp: { type: Boolean, default: false } },
     delimiters: ['[[', ']]'],
-    template: `<a-space size="small"><a-button v-for="proto in transports" :key="proto" size="small"
+    template: `<a-space v-if="transports.length" size="small"><a-button v-for="proto in transports" :key="proto" size="small"
       icon="download" @click.stop="save(proto)">.ovpn [[ proto.toUpperCase() ]]</a-button></a-space>`,
     computed: {
       transports() {
         const settings = this.record.toInbound().settings;
-        return ['udp', 'tcp'].filter(proto => settings[proto + 'Enable']);
+        return ['udp', 'tcp'].filter(proto => settings[proto + 'Enable'] && !(proto === 'tcp' && this.excludeTcp));
       },
     },
     methods: {

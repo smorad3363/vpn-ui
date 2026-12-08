@@ -2837,3 +2837,10 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-client-account-dialog .ai-item-h{flex-wrap:wrap;min-width:0}
 .bo-client-account-dialog .ai-btns .ant-btn{min-height:40px}
 }
+
+/* Keep the quick action and all secondary icon buttons in intentional rows on narrow cards. */
+@media(max-width:700px){
+  .clients-page .bo-client-card-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:5px}
+  .clients-page .bo-client-card-actions .bo-client-quick{grid-column:1/-1;width:100%;min-width:0}
+  .clients-page .bo-client-card-actions .bo-client-op{width:100%;min-width:44px}
+}

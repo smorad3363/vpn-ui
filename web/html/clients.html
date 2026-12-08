@@ -1,3 +1,25 @@
+{{ define "component/clientsSecondaryActions" }}
+<a-dropdown :trigger="['click']">
+  <a-button class="bo-client-op" icon="more" aria-label="More actions" @click="e => e.preventDefault()"></a-button>
+  <a-menu slot="overlay" :theme="themeSwitcher.currentTheme" @click="e => rowAction(e.key, row)">
+    <a-menu-item key="exportTxt" v-if="isServed(row)">
+                            <a-icon type="file-text"></a-icon>{{ i18n "pages.inbounds.exportTxt" }}
+                          </a-menu-item>
+    <a-menu-item key="exportPdf" v-if="isServed(row)">
+                            <a-icon type="file-pdf"></a-icon>{{ i18n "pages.inbounds.exportPdf" }}
+                          </a-menu-item>
+    <a-menu-item key="reset" v-if="isServed(row)">
+                            <a-icon type="retweet"></a-icon>{{ i18n "pages.inbounds.resetTraffic" }}
+                          </a-menu-item>
+    <a-menu-divider v-if="isServed(row)"></a-menu-divider>
+    <a-menu-item key="delete">
+                            <span :style="{ color: 'var(--error)' }">
+                              <a-icon type="delete"></a-icon>{{ i18n "delete" }}
+                            </span>
+                          </a-menu-item>
+  </a-menu>
+</a-dropdown>
+{{ end }}
 {{ define "component/clientsMembershipList" }}
 <div class="bo-mb-list">
                       <template v-for="record in accountInbounds(row)">
@@ -89,7 +111,7 @@
                                 <a-switch size="small" :checked="!!client.enable"
                                   @change="v => switchEnableClient(record.id, client, v)"></a-switch>
                               </a-tooltip>
-                              {{template "component/clientActionIcons"}}
+                              {{template "component/clientsMembershipActionIcons"}}
                             </a-space>
                           </div>
                         </div>
@@ -340,55 +362,7 @@
                        HOVER by default, which inside a table means a menu opening
                        every time the pointer crosses a row. -->
                   <template slot="rowCol" slot-scope="text, row">
-                    <div class="bo-client-ops"><a-button v-if="isServed(row)" type="primary" class="bo-client-quick" :icon="quickIcon(row)" :title="quickLabel(row)" :aria-label="quickLabel(row)" @click.stop="quickConfig(row)">[[ quickLabel(row) ]]</a-button><a-button  class="bo-client-op" icon="edit" title='{{ i18n "edit" }}' aria-label='{{ i18n "edit" }}' @click.stop="openEdit(row)"></a-button><a-button v-if="subSettings.enable && row.subId" class="bo-client-op" icon="link" title='{{ i18n "pages.settings.subSettings" }}' aria-label='{{ i18n "pages.settings.subSettings" }}' @click.stop="showAccountSub(row)"></a-button><a-button  class="bo-client-op" icon="info-circle" title='{{ i18n "pages.clients.accountInfo" }}' aria-label='{{ i18n "pages.clients.accountInfo" }}' @click.stop="showAccountInfo(row)"></a-button><a-button v-if="isServed(row)" class="bo-client-op" :icon="isAccountFrozen(row) ? 'play-circle' : 'pause-circle'" :title="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" :aria-label="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" @click.stop="rowAction('freeze', row)"></a-button><a-switch :checked="!!row.enable" aria-label='{{ i18n "pages.inbounds.enable" }}' @change="v => toggleEnable(row, v)"></a-switch><a-dropdown :trigger="['click']">
-                        <a-button class="bo-client-op" icon="more" aria-label="More actions" @click="e => e.preventDefault()"></a-button>
-                        <a-menu slot="overlay" :theme="themeSwitcher.currentTheme"
-                          @click="e => rowAction(e.key, row)">
-                          <a-menu-item key="edit">
-                            <a-icon type="edit"></a-icon>{{ i18n "edit" }}
-                          </a-menu-item>
-                          <!-- The account's subscription, which already covers every
-                               inbound serving it: one subId is projected onto all of
-                               them. Absent rather than disabled when there is none. -->
-                          <a-menu-item key="sub" v-if="subSettings.enable && row.subId">
-                            <a-icon type="link"></a-icon>{{ i18n "pages.settings.subSettings" }}
-                          </a-menu-item>
-                          <!-- The whole account, one card per inbound serving it.
-                               The icons inside the expander export ONE membership;
-                               these two are the row's, so they carry every protocol
-                               the customer was sold.
-                               Absent on an account no inbound serves, along with the
-                               two below it: all four are addressed to a membership
-                               (the exports render one card per inbound, reset and
-                               freeze post to /:id/... routes), so with none they are
-                               menu items that quietly do nothing. Edit and Delete
-                               stay, and they are the two that still mean something -
-                               ticking an inbound is how this state is left. -->
-                          <a-menu-item key="exportTxt" v-if="isServed(row)">
-                            <a-icon type="file-text"></a-icon>{{ i18n "pages.inbounds.exportTxt" }}
-                          </a-menu-item>
-                          <a-menu-item key="exportPdf" v-if="isServed(row)">
-                            <a-icon type="file-pdf"></a-icon>{{ i18n "pages.inbounds.exportPdf" }}
-                          </a-menu-item>
-                          <a-menu-item key="reset" v-if="isServed(row)">
-                            <a-icon type="retweet"></a-icon>{{ i18n "pages.inbounds.resetTraffic" }}
-                          </a-menu-item>
-                          <!-- Freeze locks the remaining days instead of letting them
-                               tick away while the account is off, so a customer who
-                               pauses for a month keeps the month. -->
-                          <a-menu-item key="freeze" v-if="isServed(row)">
-                            <a-icon type="pause-circle"></a-icon>
-                            [[ isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}'
-                                                    : '{{ i18n "pages.client.freeze" }}' ]]
-                          </a-menu-item>
-                          <a-menu-divider></a-menu-divider>
-                          <a-menu-item key="delete">
-                            <span :style="{ color: 'var(--error)' }">
-                              <a-icon type="delete"></a-icon>{{ i18n "delete" }}
-                            </span>
-                          </a-menu-item>
-                        </a-menu>
-                      </a-dropdown></div>
+                    <div class="bo-client-ops"><a-button v-if="isServed(row)" type="primary" class="bo-client-quick" :icon="quickIcon(row)" :title="quickLabel(row)" :aria-label="quickLabel(row)" @click.stop="quickConfig(row)">[[ quickLabel(row) ]]</a-button><a-button  class="bo-client-op" icon="edit" title='{{ i18n "edit" }}' aria-label='{{ i18n "edit" }}' @click.stop="openEdit(row)"></a-button><a-button v-if="subSettings.enable && row.subId" class="bo-client-op" icon="link" title='{{ i18n "pages.settings.subSettings" }}' aria-label='{{ i18n "pages.settings.subSettings" }}' @click.stop="showAccountSub(row)"></a-button><a-button  class="bo-client-op" icon="info-circle" title='{{ i18n "pages.clients.accountInfo" }}' aria-label='{{ i18n "pages.clients.accountInfo" }}' @click.stop="showAccountInfo(row)"></a-button><a-button v-if="isServed(row)" class="bo-client-op" :icon="isAccountFrozen(row) ? 'play-circle' : 'pause-circle'" :title="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" :aria-label="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" @click.stop="rowAction('freeze', row)"></a-button><a-switch :checked="!!row.enable" aria-label='{{ i18n "pages.inbounds.enable" }}' @change="v => toggleEnable(row, v)"></a-switch>{{ template "component/clientsSecondaryActions" . }}</div>
                   </template>
                   <!-- One block per inbound serving the account. Each carries only
                        what actually differs between them: the protocol, the
@@ -412,55 +386,7 @@
 <div v-if="row.comment && density !== 'compact'" class="bo-client-card-note">[[ row.comment ]]</div>
 <div class="bo-lg-serving"><a-tag v-if="!isServed(row)" class="bo-proto bo-proto--none">{{ i18n "pages.clients.noInbounds" }}</a-tag><a-tag v-for="m in (row.memberships || []).slice(0,3)" :key="m.inboundId" class="bo-proto" :class="'bo-proto--' + protocolFamily(m.protocol)">[[ ProtocolLabels[m.protocol] || m.protocol ]] :[[ m.port ]]</a-tag><a-button v-if="(row.memberships || []).length > 3" size="small" @click="showAccountInfo(row)">+[[ row.memberships.length - 3 ]]</a-button></div>
 <div class="bo-client-card-meta"><span><b>[[ sizeFormat(row.up + row.down) ]]</b> / [[ row.totalGB > 0 ? sizeFormat(row.totalGB) : '∞' ]]</span><span v-if="row.totalGB > 0">[[ usedPercent(row) ]]%</span></div><div class="bo-meter" :class="meterClass(row)"><i v-if="row.totalGB > 0" :style="{ width: usedPercent(row) + '%' }"></i></div>
-<div class="bo-client-card-actions"><a-button v-if="isServed(row)" type="primary" class="bo-client-quick" :icon="quickIcon(row)" :title="quickLabel(row)" :aria-label="quickLabel(row)" @click.stop="quickConfig(row)">[[ quickLabel(row) ]]</a-button><a-button  class="bo-client-op" icon="edit" title='{{ i18n "edit" }}' aria-label='{{ i18n "edit" }}' @click.stop="openEdit(row)"></a-button><a-button v-if="subSettings.enable && row.subId" class="bo-client-op" icon="link" title='{{ i18n "pages.settings.subSettings" }}' aria-label='{{ i18n "pages.settings.subSettings" }}' @click.stop="showAccountSub(row)"></a-button><a-button  class="bo-client-op" icon="info-circle" title='{{ i18n "pages.clients.accountInfo" }}' aria-label='{{ i18n "pages.clients.accountInfo" }}' @click.stop="showAccountInfo(row)"></a-button><a-button v-if="isServed(row)" class="bo-client-op" :icon="isAccountFrozen(row) ? 'play-circle' : 'pause-circle'" :title="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" :aria-label="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" @click.stop="rowAction('freeze', row)"></a-button><a-dropdown :trigger="['click']">
-                        <a-button class="bo-client-op" icon="more" aria-label="More actions" @click="e => e.preventDefault()"></a-button>
-                        <a-menu slot="overlay" :theme="themeSwitcher.currentTheme"
-                          @click="e => rowAction(e.key, row)">
-                          <a-menu-item key="edit">
-                            <a-icon type="edit"></a-icon>{{ i18n "edit" }}
-                          </a-menu-item>
-                          <!-- The account's subscription, which already covers every
-                               inbound serving it: one subId is projected onto all of
-                               them. Absent rather than disabled when there is none. -->
-                          <a-menu-item key="sub" v-if="subSettings.enable && row.subId">
-                            <a-icon type="link"></a-icon>{{ i18n "pages.settings.subSettings" }}
-                          </a-menu-item>
-                          <!-- The whole account, one card per inbound serving it.
-                               The icons inside the expander export ONE membership;
-                               these two are the row's, so they carry every protocol
-                               the customer was sold.
-                               Absent on an account no inbound serves, along with the
-                               two below it: all four are addressed to a membership
-                               (the exports render one card per inbound, reset and
-                               freeze post to /:id/... routes), so with none they are
-                               menu items that quietly do nothing. Edit and Delete
-                               stay, and they are the two that still mean something -
-                               ticking an inbound is how this state is left. -->
-                          <a-menu-item key="exportTxt" v-if="isServed(row)">
-                            <a-icon type="file-text"></a-icon>{{ i18n "pages.inbounds.exportTxt" }}
-                          </a-menu-item>
-                          <a-menu-item key="exportPdf" v-if="isServed(row)">
-                            <a-icon type="file-pdf"></a-icon>{{ i18n "pages.inbounds.exportPdf" }}
-                          </a-menu-item>
-                          <a-menu-item key="reset" v-if="isServed(row)">
-                            <a-icon type="retweet"></a-icon>{{ i18n "pages.inbounds.resetTraffic" }}
-                          </a-menu-item>
-                          <!-- Freeze locks the remaining days instead of letting them
-                               tick away while the account is off, so a customer who
-                               pauses for a month keeps the month. -->
-                          <a-menu-item key="freeze" v-if="isServed(row)">
-                            <a-icon type="pause-circle"></a-icon>
-                            [[ isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}'
-                                                    : '{{ i18n "pages.client.freeze" }}' ]]
-                          </a-menu-item>
-                          <a-menu-divider></a-menu-divider>
-                          <a-menu-item key="delete">
-                            <span :style="{ color: 'var(--error)' }">
-                              <a-icon type="delete"></a-icon>{{ i18n "delete" }}
-                            </span>
-                          </a-menu-item>
-                        </a-menu>
-                      </a-dropdown></div>
+<div class="bo-client-card-actions"><a-button v-if="isServed(row)" type="primary" class="bo-client-quick" :icon="quickIcon(row)" :title="quickLabel(row)" :aria-label="quickLabel(row)" @click.stop="quickConfig(row)">[[ quickLabel(row) ]]</a-button><a-button  class="bo-client-op" icon="edit" title='{{ i18n "edit" }}' aria-label='{{ i18n "edit" }}' @click.stop="openEdit(row)"></a-button><a-button v-if="subSettings.enable && row.subId" class="bo-client-op" icon="link" title='{{ i18n "pages.settings.subSettings" }}' aria-label='{{ i18n "pages.settings.subSettings" }}' @click.stop="showAccountSub(row)"></a-button><a-button  class="bo-client-op" icon="info-circle" title='{{ i18n "pages.clients.accountInfo" }}' aria-label='{{ i18n "pages.clients.accountInfo" }}' @click.stop="showAccountInfo(row)"></a-button><a-button v-if="isServed(row)" class="bo-client-op" :icon="isAccountFrozen(row) ? 'play-circle' : 'pause-circle'" :title="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" :aria-label="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" @click.stop="rowAction('freeze', row)"></a-button>{{ template "component/clientsSecondaryActions" . }}</div>
 <a-button v-if="isServed(row)" class="bo-client-expand" block :icon="expandedRowKeys.includes(row.email) ? 'up' : 'down'"
   :aria-expanded="expandedRowKeys.includes(row.email)" @click="toggleCardMemberships(row)">{{ i18n "menu.inbounds" }} ([[ row.memberships.length ]])</a-button>
 <div v-if="expandedRowKeys.includes(row.email)">{{ template "component/clientsMembershipList" . }}</div>
@@ -638,10 +564,21 @@
         if (checked) keys.push(row.email);
         this.onSelectChange(keys);
       },
+      // Hide only the identical TCP download in the expanded membership.
+      // Keep other transports and multi-inbound downloads independently available.
+      hasDirectOpenvpn(row, record) {
+        const memberships = row.memberships || [];
+        if (memberships.length !== 1 || !record || !record.isOpenvpn ||
+            memberships[0].inboundId !== record.id) return false;
+        const settings = record.toInbound().settings;
+        return !!settings.tcpEnable && this.accountClientIn(row, record).length > 0;
+      },
       quickIcon(row) {
         const m = row.memberships || [];
         if (m.length !== 1) return 'appstore';
-        if (String(m[0].protocol).toLowerCase() === 'openvpn') return 'download';
+        if (String(m[0].protocol).toLowerCase() === 'openvpn') {
+          return this.hasDirectOpenvpn(row, this.accountInbounds(row)[0]) ? 'download' : 'appstore';
+        }
         const records = this.accountInbounds(row);
         return records.length === 1 && records[0].hasLink() ? 'link' : 'qrcode';
       },
@@ -657,7 +594,8 @@
         const record = records[0], client = this.accountClientIn(row,record)[0];
         if (!client) return this.showAccountInfo(row);
         try {
-          if (record.isOpenvpn && record.toInbound().settings.tcpEnable) return await AccountExport.downloadOpenvpn(record.id,row.email,'tcp');
+          if (this.hasDirectOpenvpn(row, record)) return await AccountExport.downloadOpenvpn(record.id,row.email,'tcp');
+          if (record.isOpenvpn) return this.showAccountInfo(row);
           if (record.protocol === Protocols.WGC) return this.showWgcConfig(record.id,client);
           if (record.protocol === Protocols.WIREGUARD) return this.showWireguardXrayConfig(record.id,client);
           if (record.protocol === Protocols.AWG) return this.showAwgConfig(record.id,client);

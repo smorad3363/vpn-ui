@@ -26,7 +26,26 @@ global.AccountExport = { downloadOpenvpn: async (...args) => { downloaded = args
 global.Protocols = {WGC:'wg-c',WIREGUARD:'wireguard',AWG:'awg',SSH:'ssh',GRE:'gre'};
 const row = {email:'test',memberships:[{protocol:'openvpn',inboundId:1}]};
 const record = {id:1,isOpenvpn:true,toInbound:()=>({settings:{tcpEnable:true}})};
-const ctx = {accountInbounds:()=>[record], accountClientIn:()=>[{email:'test'}],showAccountInfo:()=>{shown=true;},$message:{error:e=>{throw Error(e);}}};
+const ctx = {accountInbounds:()=>[record], accountClientIn:()=>[{email:'test'}],showAccountInfo:()=>{shown=true;},$message:{error:e=>{throw Error(e);}},hasDirectOpenvpn:methods.hasDirectOpenvpn};
+const sharedMenu = html.match(/\{\{ define "component\/clientsSecondaryActions" \}\}([\s\S]*?)\{\{ end \}\}/)[1];
+assert.deepStrictEqual([...sharedMenu.matchAll(/<a-menu-item key="([^"]+)"/g)].map(m=>m[1]),['exportTxt','exportPdf','reset','delete']);
+assert.strictEqual((html.match(/template "component\/clientsSecondaryActions"/g)||[]).length,2);
+assert(!/<a-menu-item key="(?:edit|sub|freeze)"/.test(html));
+assert(methods.hasDirectOpenvpn.call(ctx,row,record));
+assert(!methods.hasDirectOpenvpn.call(ctx,{...row,memberships:[{},{}]},record));
+assert(!methods.hasDirectOpenvpn.call(ctx,row,{...record,id:2}));
+assert(!methods.hasDirectOpenvpn.call(ctx,row,{...record,toInbound:()=>({settings:{tcpEnable:false}})}));
+assert(!methods.hasDirectOpenvpn.call({...ctx,accountClientIn:()=>[]},row,record));
+const icons = fs.readFileSync('web/html/component/clientActionIcons.html','utf8');
+assert(icons.includes(':exclude-tcp="hasDirectOpenvpn(row, record)"'));
+let downloadComponent;
+new Function('Vue',icons.slice(icons.indexOf('<script>')+8,icons.indexOf('</script>')))({component:(name,options)=>{downloadComponent=options;}});
+const transports = downloadComponent.computed.transports;
+const both = {toInbound:()=>({settings:{tcpEnable:true,udpEnable:true}})};
+assert.deepStrictEqual(transports.call({record:both,excludeTcp:true}),['udp']);
+assert.deepStrictEqual(transports.call({record:both,excludeTcp:false}),['udp','tcp']);
+assert.deepStrictEqual(transports.call({record,excludeTcp:true}),[]);
+assert.deepStrictEqual(transports.call({record,excludeTcp:false}),['tcp']);
 (async () => {
   await methods.quickConfig.call(ctx,row);
   assert.deepStrictEqual(downloaded,[1,'test','tcp']);
