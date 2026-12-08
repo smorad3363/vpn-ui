@@ -68,6 +68,7 @@ func (a *SettingController) initRouter(g *gin.RouterGroup) {
 	recovery.POST("/settings", a.recoverySettings)
 	recovery.POST("/telegram", a.recoveryTelegramSettings)
 	recovery.POST("/run", a.recoveryRun)
+	recovery.POST("/restore", a.recoveryUpload)
 	recovery.GET("/download/:id", a.recoveryDownload)
 	// Its own route rather than a field in AllSetting: the switch is on the
 	// inbounds page, which never loads the settings blob, so posting through

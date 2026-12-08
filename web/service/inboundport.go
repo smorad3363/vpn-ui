@@ -60,33 +60,15 @@ func inboundPortClaims(inbound *model.Inbound) []portClaim {
 		return nil
 
 	case model.OPENVPN:
-		// Two instances, and either can be switched off. With separatePorts unset the
-		// TCP one shares inbound.Port, which is legal: they are different transports.
-		var st struct {
-			UdpEnable     *bool `json:"udpEnable"`
-			TcpEnable     *bool `json:"tcpEnable"`
-			TcpPort       int   `json:"tcpPort"`
-			SeparatePorts *bool `json:"separatePorts"`
-		}
-		if err := json.Unmarshal([]byte(inbound.Settings), &st); err != nil {
+		settings, err := (&OpenVpnService{}).parseSettings(inbound)
+		if err != nil {
 			return nil
 		}
-		on := func(b *bool) bool { return b == nil || *b }
-		var claims []portClaim
-		if on(st.UdpEnable) {
-			claims = append(claims, portClaim{port: inbound.Port, network: "udp", label: "UDP"})
+		port := settings.tcpListenPort(inbound.Port)
+		if port < 1 || port > 65535 {
+			return nil
 		}
-		if on(st.TcpEnable) {
-			tcpPort := inbound.Port
-			// nil is the legacy shape and means separate, matching tcpListenPort.
-			if st.SeparatePorts == nil || *st.SeparatePorts {
-				tcpPort = st.TcpPort
-			}
-			if tcpPort >= 1 && tcpPort <= 65535 {
-				claims = append(claims, portClaim{port: tcpPort, network: "tcp", label: "TCP"})
-			}
-		}
-		return claims
+		return []portClaim{{port: port, network: "tcp", label: "TCP"}}
 
 	case model.WGC, model.AWG, model.WireGuard, model.TUIC, model.Hysteria, model.Hysteria2:
 		return []portClaim{{port: inbound.Port, network: "udp"}}

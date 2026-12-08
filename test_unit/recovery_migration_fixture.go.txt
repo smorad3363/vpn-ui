@@ -21,7 +21,7 @@ func TestExportPreviousRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	clients := []openvpnClient{{ID: "migration", Email: "migration-client", Password: "fixture-only", Enable: true}}
-	settings, err := json.Marshal(openvpnSettings{CaCert: ca, CaKey: caKey, ServerCert: cert, ServerKey: key, TlsCrypt: tc, Clients: clients})
+	settings, err := json.Marshal(openvpnSettings{SeparatePorts: new(bool), CaCert: ca, CaKey: caKey, ServerCert: cert, ServerKey: key, TlsCrypt: tc, Clients: clients})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestExportPreviousRelease(t *testing.T) {
 	if err = database.GetDB().Create(&in).Error; err != nil {
 		t.Fatal(err)
 	}
-	profile, err := vpn.GenerateClientConfig(&in, "udp", "127.0.0.1")
+	profile, err := vpn.GenerateClientConfig(&in, "tcp", "127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
 	}

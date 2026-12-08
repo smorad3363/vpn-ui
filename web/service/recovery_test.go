@@ -162,7 +162,7 @@ func TestPortableRecoveryRoundTripAndTamper(t *testing.T) {
 	}
 	restoredInbound := *inbound
 	restoredInbound.Settings = settings
-	for _, transport := range []string{"udp", "tcp"} {
+	for _, transport := range []string{"tcp"} {
 		before, err := ovpn.GenerateClientConfig(inbound, transport, "vpn.example")
 		if err != nil {
 			t.Fatal(err)

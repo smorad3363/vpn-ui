@@ -247,11 +247,33 @@ func (s *OpenVpnService) effectiveCiphers(configured []string) []string {
 	return out
 }
 
-// udpEnabled / tcpEnabled report whether a transport is active. A nil pointer
-// (older inbound saved before the toggles existed) is treated as enabled so we
-// never silently take a working server offline on upgrade.
-func (o *openvpnSettings) udpEnabled() bool { return o.UdpEnable == nil || *o.UdpEnable }
-func (o *openvpnSettings) tcpEnabled() bool { return o.TcpEnable == nil || *o.TcpEnable }
+// The inbound service and its profiles use TCP. Keep the two settings fields
+// for integrations that read them and for databases created by older releases.
+func (o *openvpnSettings) udpEnabled() bool { return false }
+func (o *openvpnSettings) tcpEnabled() bool { return true }
+
+func normalizeOpenVPNTCP(inbound *model.Inbound) error {
+	if inbound.Protocol != model.OPENVPN {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(inbound.Settings), &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return fmt.Errorf("invalid OpenVPN settings")
+	}
+	if string(fields["udpEnable"]) == "false" && string(fields["tcpEnable"]) == "true" {
+		return nil
+	}
+	fields["udpEnable"] = json.RawMessage("false")
+	fields["tcpEnable"] = json.RawMessage("true")
+	settings, err := json.Marshal(fields)
+	if err == nil {
+		inbound.Settings = string(settings)
+	}
+	return err
+}
 
 // tcpPortOrDefault returns the configured TCP port, defaulting to 443.
 func (o *openvpnSettings) tcpPortOrDefault() int {
@@ -930,20 +952,12 @@ func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, 
 		tcContent = ""
 	}
 
-	// Refuse to hand out a profile for a transport the admin has switched off.
-	if proto == "tcp" && !settings.tcpEnabled() {
-		return "", fmt.Errorf("TCP transport is disabled for this inbound")
-	}
-	if proto == "udp" && !settings.udpEnabled() {
-		return "", fmt.Errorf("UDP transport is disabled for this inbound")
+	if proto != "tcp" {
+		return "", fmt.Errorf("OpenVPN client profiles use TCP")
 	}
 
-	port := inbound.Port
-	protoStr := "udp"
-	if proto == "tcp" {
-		port = settings.tcpListenPort(inbound.Port)
-		protoStr = "tcp"
-	}
+	port := settings.tcpListenPort(inbound.Port)
+	protoStr := "tcp"
 
 	// External proxy entries override the auto-detected server address; each
 	// becomes a `remote` line (OpenVPN tries them in order). An entry without a

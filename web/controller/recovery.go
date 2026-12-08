@@ -22,7 +22,7 @@ func (a *SettingController) recoveryStatus(c *gin.Context) {
 	}
 	bundles, err := service.RecoveryBundles()
 	c.Header("Cache-Control", "no-store")
-	jsonObj(c, gin.H{"settings": settings, "bundles": bundles, "notifications": notifications, "authorized": authorized}, err)
+	jsonObj(c, gin.H{"settings": settings, "bundles": bundles, "notifications": notifications, "authorized": authorized, "restore": service.GetRecoveryUploadStatus()}, err)
 }
 
 func (a *SettingController) recoveryTelegramSettings(c *gin.Context) {
@@ -71,4 +71,13 @@ func (a *SettingController) recoveryDownload(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	c.FileAttachment(path, filepath.Base(path))
+}
+
+func (a *SettingController) recoveryUpload(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.RecoveryUploadLimit)
+	reader, err := c.Request.MultipartReader()
+	if err == nil {
+		err = service.QueueRecoveryUpload(reader)
+	}
+	jsonMsg(c, "", err)
 }

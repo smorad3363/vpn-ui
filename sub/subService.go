@@ -308,7 +308,7 @@ func (s *SubService) getLink(inbound *model.Inbound, email string) string {
 		// WireGuard, so these accounts get a working entry. The full-fidelity .conf
 		// still comes from the Clash sub and the per-client modal.
 		return s.genWireguardLink(inbound, email)
-	case "openvpn", "l2tp", "pptp", "openconnect", "sstp", "ikev2":
+	case "l2tp", "pptp", "openconnect", "sstp", "ikev2":
 		// Username/password VPNs have no importable proxy URI at all, so the entry is
 		// a connection card: parseable enough for a client to accept the account and
 		// show its quota, with the credentials in the name.
@@ -528,6 +528,9 @@ func (s *SubService) genSshLink(inbound *model.Inbound, email string) string {
 // remaining-days suffixes an Xray node's name gets when Show Info is on, and the
 // credentials ride along in it, since the name is all a client displays.
 func (s *SubService) genConnectionCard(inbound *model.Inbound, email string) string {
+	if inbound.Protocol == model.OPENVPN {
+		return ""
+	}
 	clients, _ := s.inboundService.GetClients(inbound)
 	idx := findClientIndex(clients, email)
 	if idx < 0 {

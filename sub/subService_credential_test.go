@@ -45,15 +45,8 @@ func TestGenConnectionCard(t *testing.T) {
 	s := cardService()
 
 	ovpn := credInbound(model.OPENVPN, 1194, `{"clients":[{"email":"alice","password":"pw1"}]}`)
-	u := parseCard(t, s.genConnectionCard(ovpn, "alice"))
-	if u.Host != "vpn.example.com:1194" {
-		t.Fatalf("endpoint: got %q", u.Host)
-	}
-	if pw, _ := u.User.Password(); pw != "" || u.User.Username() != "pw1" {
-		t.Fatalf("credential slot: got %q", u.User.String())
-	}
-	if want := "alice-OpenVPN user=alice pass=pw1"; u.Fragment != want {
-		t.Fatalf("name:\n got=%q\nwant=%q", u.Fragment, want)
+	if got := s.getLink(ovpn, "alice"); got != "" {
+		t.Fatalf("OpenVPN should be delivered as a profile, got %q", got)
 	}
 
 	// The inbound remark leads the name, exactly as it does for an Xray node.
@@ -158,7 +151,7 @@ func TestGreYieldsNoLink(t *testing.T) {
 
 	// The protocols beside it in that switch are unaffected: they have a real endpoint and
 	// a real credential, and the card is the only thing that makes them visible in a client.
-	for _, p := range []model.Protocol{model.OPENVPN, model.L2TP, model.PPTP,
+	for _, p := range []model.Protocol{model.L2TP, model.PPTP,
 		model.OPENCONNECT, model.SSTP, model.IKEV2} {
 		in := credInbound(p, 1194, `{"clients":[{"email":"alice","password":"pw"}]}`)
 		if s.getLink(in, "alice") == "" {

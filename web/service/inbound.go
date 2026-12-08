@@ -1199,39 +1199,18 @@ func (s *InboundService) validateInboundConfig(inbound *model.Inbound) error {
 	}
 
 	if inbound.Protocol == "openvpn" {
-		var st struct {
-			TcpEnable      bool   `json:"tcpEnable"`
-			TcpPort        int    `json:"tcpPort"`
-			UdpEnable      bool   `json:"udpEnable"`
-			TlsUseFile     bool   `json:"tlsUseFile"`
-			CaCert         string `json:"caCert"`
-			ServerCert     string `json:"serverCert"`
-			CaCertFile     string `json:"caCertFile"`
-			ServerCertFile string `json:"serverCertFile"`
-			ServerKeyFile  string `json:"serverKeyFile"`
-			TlsCryptFile   string `json:"tlsCryptFile"`
-			TlsCrypt       string `json:"tlsCrypt"`
-			// Absent on every inbound created before the toggle, which all carry a
-			// tls-crypt key, so absent has to read as enabled.
-			TlsCryptEnable *bool `json:"tlsCryptEnable"`
-		}
-		if err := json.Unmarshal([]byte(inbound.Settings), &st); err != nil {
+		st, err := (&OpenVpnService{}).parseSettings(inbound)
+		if err != nil {
 			return common.NewError("Invalid OpenVPN settings:", err)
 		}
-		if !st.TcpEnable && !st.UdpEnable {
-			return common.NewError("OpenVPN requires at least one of TCP/UDP enabled")
-		}
-		if st.UdpEnable && !validPort(inbound.Port) {
-			return common.NewError("Invalid OpenVPN UDP port (must be 1-65535):", inbound.Port)
-		}
-		if st.TcpEnable && !validPort(st.TcpPort) {
-			return common.NewError("Invalid OpenVPN TCP port (must be 1-65535):", st.TcpPort)
+		if port := st.tcpListenPort(inbound.Port); !validPort(port) {
+			return common.NewError("Invalid OpenVPN TCP port (must be 1-65535):", port)
 		}
 		// Which boxes have to be filled depends on the cert source the admin picked:
 		// file mode never populates the inline PEM fields, so demanding them there
 		// made a file-mode inbound unsaveable.
 		tlsCryptOn := st.TlsCryptEnable == nil || *st.TlsCryptEnable
-		if st.TlsUseFile {
+		if st.useCertFiles() {
 			if strings.TrimSpace(st.CaCertFile) == "" || strings.TrimSpace(st.ServerCertFile) == "" || strings.TrimSpace(st.ServerKeyFile) == "" {
 				return common.NewError("OpenVPN certificate file paths are required: set the CA, server certificate and server key files before saving")
 			}
@@ -1316,6 +1295,10 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	// second-guessed. Ahead of everything below, so the blob validated is the blob
 	// stored.
 	if err := NormalizeInboundSettings(inbound); err != nil {
+		return inbound, false, err
+	}
+
+	if err := normalizeOpenVPNTCP(inbound); err != nil {
 		return inbound, false, err
 	}
 
@@ -1597,6 +1580,10 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	if err := protectManagedInboundUpdate(database.GetDB(), inbound); err != nil {
 		return inbound, false, err
 	}
+	if err := normalizeOpenVPNTCP(inbound); err != nil {
+		return inbound, false, err
+	}
+
 	// Before anything parses the settings, so the emails checked below and the ones
 	// persisted are the same strings.
 	inbound.Settings = normalizeClientEmails(inbound.Settings)

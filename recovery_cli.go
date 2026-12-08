@@ -16,6 +16,12 @@ func recoveryCLI(args []string) error {
 		return errors.New("usage: recovery restore --bundle FILE [--identity FILE] [--apply [--start]]")
 	}
 	switch args[0] {
+	case "uploaded":
+		if len(args) != 2 {
+			return errors.New("an uploaded backup bundle is required")
+		}
+		initLogger()
+		return service.RunRecoveryUpload(args[1])
 	case "key":
 		public, private, err := service.RecoveryGenerateKeys()
 		if err != nil {

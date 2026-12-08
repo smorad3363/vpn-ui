@@ -71,6 +71,17 @@
                 <a-button :disabled="recovery.busy" @click="runRecovery(false)">{{ i18n "sales.retry" }}</a-button>
                 <a-button :disabled="recovery.busy" @click="loadRecovery">{{ i18n "sales.refresh" }}</a-button>
             </a-space>
+            <div class="mt-2">
+                <label for="recovery-restore-files">{{ i18n "pages.settings.recoveryRestoreFiles" }}</label>
+                <input id="recovery-restore-files" ref="recoveryRestoreFiles" type="file" multiple
+                    :disabled="recovery.busy" @change="recovery.uploadFiles = Array.from($event.target.files)">
+                <a-button :disabled="!recovery.uploadFiles.length || recovery.busy" @click="restoreRecovery">
+                    {{ i18n "pages.settings.recoveryRestoreButton" }}
+                </a-button>
+                <a-alert v-if="recovery.restore && recovery.restore.state" :type="recovery.restore.state === 'failed' ? 'error' : 'info'"
+                    :message="recovery.restore.message || recovery.restore.state"
+                    :description="recovery.restore.at ? recoveryDate(recovery.restore.at) : ''"></a-alert>
+            </div>
             <a-alert v-if="recovery.queued" type="info" message='{{ i18n "pages.settings.tgRecoveryQueued" }}'></a-alert>
             <a-list v-if="recovery.bundles.length" size="small" :data-source="recovery.bundles">
                 <a-list-item slot="renderItem" slot-scope="backup">

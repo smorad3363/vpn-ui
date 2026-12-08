@@ -283,7 +283,7 @@
         // list lives behind this and stays live while it is open.
         logOpen: false,
       },
-      recovery: { settings: null, bundles: [], busy: false, queued: false,
+      recovery: { settings: null, bundles: [], busy: false, queued: false, uploadFiles: [], restore: null,
         notifications: null, savedNotifications: null, authorized: false },
       telegramBackupLink: new URLSearchParams(location.search).get('tab') === 'telegram',
       lang: LanguageManager.getLanguage(),
@@ -421,6 +421,7 @@
         if (msg && msg.success && msg.obj) {
           this.recovery.settings = msg.obj.settings;
           this.recovery.bundles = msg.obj.bundles || [];
+          this.recovery.restore = msg.obj.restore;
           this.recovery.queued = false;
           if (!this.recovery.notifications || ObjectUtil.equals(this.recovery.notifications, this.recovery.savedNotifications)) {
             this.recovery.notifications = { ...msg.obj.notifications };
@@ -457,6 +458,24 @@
         try {
           const msg = await HttpUtil.post('/panel/setting/telegram/recovery/run', { create });
           if (msg && msg.success) this.recovery.queued = true;
+        } finally {
+          this.recovery.busy = false;
+        }
+      },
+      async restoreRecovery() {
+        if (!this.recovery.uploadFiles.length || !window.confirm('{{ i18n "pages.settings.recoveryRestoreConfirm" }}')) return;
+        this.recovery.busy = true;
+        try {
+          const data = new FormData();
+          for (const file of this.recovery.uploadFiles) data.append('files', file);
+          const msg = await HttpUtil.post('/panel/setting/telegram/recovery/restore', data, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+          if (msg && msg.success) {
+            this.recovery.uploadFiles = [];
+            this.$refs.recoveryRestoreFiles.value = '';
+            await this.loadRecovery();
+          }
         } finally {
           this.recovery.busy = false;
         }

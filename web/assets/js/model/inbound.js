@@ -4491,7 +4491,7 @@ Inbound.PptpSettings.PptpUser = class extends XrayCommonClass {
 Inbound.OpenvpnSettings = class extends Inbound.Settings {
   constructor(
     protocol,
-    udpEnable = true,
+    udpEnable = false,
     tcpEnable = true,
     tcpPort = 1194,
     dns1 = "8.8.8.8",
@@ -4521,12 +4521,9 @@ Inbound.OpenvpnSettings = class extends Inbound.Settings {
     friendlyName = "",
   ) {
     super(protocol);
-    this.udpEnable = udpEnable;
-    this.tcpEnable = tcpEnable;
+    this.udpEnable = false;
+    this.tcpEnable = true;
     this.tcpPort = tcpPort;
-    // TCP + UDP share one port by default (both can bind the same number); flip
-    // this to give TCP its own tcpPort. Only in the separate mode does either
-    // transport carry an enable switch - see the port block in form/inbound.html.
     this.separatePorts = separatePorts;
     // TLS cert source, mirroring the Xray model: inline content (default) or file
     // paths. Path mode points OpenVPN at existing cert files instead of the

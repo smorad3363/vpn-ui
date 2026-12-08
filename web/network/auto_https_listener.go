@@ -6,13 +6,22 @@ import "net"
 // It returns AutoHttpsConn connections that handle HTTP to HTTPS redirection.
 type AutoHttpsListener struct {
 	net.Listener
+	httpsAuthority string
 }
 
 // NewAutoHttpsListener creates a new AutoHttpsListener that wraps the given listener.
 // It enables automatic redirection of HTTP requests to HTTPS for all accepted connections.
 func NewAutoHttpsListener(listener net.Listener) net.Listener {
+	return NewAutoHttpsListenerForHost(listener, "")
+}
+
+// NewAutoHttpsListenerForHost directs plain HTTP clients that used an alternate
+// hostname to the configured HTTPS host. Requests already using that host keep
+// their original port, including when a reverse proxy publishes the listener.
+func NewAutoHttpsListenerForHost(listener net.Listener, httpsAuthority string) net.Listener {
 	return &AutoHttpsListener{
-		Listener: listener,
+		Listener:       listener,
+		httpsAuthority: httpsAuthority,
 	}
 }
 
@@ -23,5 +32,5 @@ func (l *AutoHttpsListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewAutoHttpsConn(conn), nil
+	return newAutoHttpsConn(conn, l.httpsAuthority), nil
 }

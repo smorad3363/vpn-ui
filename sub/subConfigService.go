@@ -119,25 +119,18 @@ func (s *SubService) ConfigLinks(subId, host, scheme, hostWithPort, subPath stri
 func (s *SubService) inboundConfigFiles(inbound *model.Inbound, email, host string) []SubConfigFile {
 	switch inbound.Protocol {
 	case model.OPENVPN:
-		var out []SubConfigFile
-		for _, proto := range []string{"udp", "tcp"} {
-			// GenerateClientConfig refuses a transport the admin switched off (and an
-			// inbound with no certificates), which is exactly the filter wanted here:
-			// only offer profiles that would actually connect.
-			content, err := s.openvpnService.GenerateClientConfigForAccount(inbound, proto, host, email)
-			if err != nil {
-				continue
-			}
-			out = append(out, SubConfigFile{
-				Key:         fmt.Sprintf("ovpn-%d-%s", inbound.Id, proto),
-				Protocol:    string(model.OPENVPN),
-				Label:       "OpenVPN " + strings.ToUpper(proto) + labelSuffix(inbound.Remark),
-				Filename:    configFilename(inbound.Remark, "openvpn", proto, "ovpn"),
-				ContentType: "application/x-openvpn-profile",
-				Content:     content,
-			})
+		content, err := s.openvpnService.GenerateClientConfigForAccount(inbound, "tcp", host, email)
+		if err != nil {
+			return nil
 		}
-		return out
+		return []SubConfigFile{{
+			Key:         fmt.Sprintf("ovpn-%d-tcp", inbound.Id),
+			Protocol:    string(model.OPENVPN),
+			Label:       "OpenVPN TCP" + labelSuffix(inbound.Remark),
+			Filename:    configFilename(inbound.Remark, "openvpn", "tcp", "ovpn"),
+			ContentType: "application/x-openvpn-profile",
+			Content:     content,
+		}}
 
 	case model.WireGuard:
 		configs, err := service.RenderWireguardXrayConfigs(inbound, email, host)

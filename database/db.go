@@ -424,6 +424,11 @@ func InitDB(dbPath string) error {
 	}
 
 	migrateProtocolSlugs()
+	if err := db.Exec(`UPDATE inbounds SET settings = json_set(settings, '$.udpEnable', json('false'), '$.tcpEnable', json('true'))
+		WHERE protocol = 'openvpn' AND json_valid(settings)
+		AND (json_type(settings, '$.udpEnable') IS NOT 'false' OR json_type(settings, '$.tcpEnable') IS NOT 'true')`).Error; err != nil {
+		return err
+	}
 
 	isUsersEmpty, err := isTableEmpty("users")
 	if err != nil {

@@ -1298,10 +1298,10 @@
         const isPort = v => Number.isInteger(v) && v >= 1 && v <= 65535;
         if (inbound.protocol === 'openvpn') {
           const s = inbound.settings || {};
-          if (!s.udpEnable && !s.tcpEnable) { this.$message.error('OpenVPN requires at least one of TCP/UDP enabled'); return false; }
-          if (s.udpEnable && !isPort(inbound.port)) { this.$message.error('Invalid UDP port (must be 1-65535)'); return false; }
-          if (s.tcpEnable && !isPort(s.tcpPort)) { this.$message.error('Invalid TCP port (must be 1-65535)'); return false; }
-          if (!s.caCert || !s.serverCert) { this.$message.error('OpenVPN certificate is required — generate a certificate before saving'); return false; }
+          const port = s.separatePorts ? s.tcpPort : inbound.port;
+          if (!isPort(port)) { this.$message.error('Invalid TCP port (must be 1-65535)'); return false; }
+          const hasCertificates = s.tlsUseFile ? s.caCertFile && s.serverCertFile && s.serverKeyFile : s.caCert && s.serverCert && s.serverKey;
+          if (!hasCertificates) { this.$message.error('Set the OpenVPN CA, server certificate and server key before saving'); return false; }
         } else if (!isPort(inbound.port)) {
           this.$message.error('Invalid port (must be 1-65535)'); return false;
         }

@@ -103,20 +103,21 @@ func NewSUBController(
 // on the provided router group.
 func (a *SUBController) initRouter(g *gin.RouterGroup) {
 	gLink := g.Group(a.subPath)
-	gLink.GET(":subid", a.subs)
+	readMethods := []string{http.MethodGet, http.MethodHead}
+	gLink.Match(readMethods, ":subid", a.subs)
 	gLink.GET(":subid/ssh-apps", a.sshApps)
 	gLink.POST(":subid/renew", a.renew)
 	// Client config downloads offered by the subscriber page (OpenVPN .ovpn, wg-c/awg
 	// .conf). Under the raw sub path so it inherits the same host, port and base path,
 	// and so the subId stays the only credential involved.
-	gLink.GET(":subid/configs/:key", a.subConfig)
+	gLink.Match(readMethods, ":subid/configs/:key", a.subConfig)
 	if a.jsonEnabled {
 		gJson := g.Group(a.subJsonPath)
-		gJson.GET(":subid", a.subJsons)
+		gJson.Match(readMethods, ":subid", a.subJsons)
 	}
 	if a.clashEnabled {
 		gClash := g.Group(a.subClashPath)
-		gClash.GET(":subid", a.subClashs)
+		gClash.Match(readMethods, ":subid", a.subClashs)
 	}
 }
 

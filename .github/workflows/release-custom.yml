@@ -3,7 +3,7 @@ on:
   push:
     branches:
       - codex/vpn-ui-1.10.0
-      - release/v1.10.0-rc.7
+      - release/v1.10.0-rc.8
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
       - name: Compile the panel with the production build script
         run: |
           ./build.sh --quick --skip-bundle --arch amd64
-          test "$(build/out/stargate-ui-amd64 -v)" = 1.10.0-rc.7
+          test "$(build/out/stargate-ui-amd64 -v)" = 1.10.0-rc.8
       - name: Fast regression gate before expensive dependencies
         env:
           VPNUI_LOG_FOLDER: ${{ runner.temp }}/fast-panel-test-logs
@@ -140,7 +140,7 @@ jobs:
           name: go-test-results
           path: ${{ runner.temp }}/go-tests.json
           if-no-files-found: ignore
-      - name: Reconnect an original OpenVPN profile after restoring an older backup
+      - name: Restore older single and multipart backups and reconnect the original OpenVPN profile
         run: bash test_unit/recovery_migration.sh
       - name: Upload validated binary
         uses: actions/upload-artifact@v4
@@ -149,7 +149,7 @@ jobs:
           path: build/out/stargate-ui-amd64
           if-no-files-found: error
   candidate:
-    if: github.ref == 'refs/heads/release/v1.10.0-rc.7' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/release/v1.10.0-rc.8' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -166,16 +166,14 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
-          test "$VERSION" = "v1.10.0-rc.7"
+          test "$VERSION" = "v1.10.0-rc.8"
           test -s build/out/stargate-ui-amd64
           (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
           notes="$RUNNER_TEMP/release-notes.md"
           cat >"$notes" <<'NOTES'
-          - Fix invalid HTTP/0.0 redirects on HTTPS panel and subscription listeners; return valid HTTP/1.1 307 redirects.
-          - Opt-in, time-limited API diagnostics with IP filtering, request/response timing, credential redaction and existing log backup integration.
-          - Optional custom Telegram backup filename prefix; blank retains the server hostname. Existing public API contracts remain unchanged.
-          - Portable compressed backups preserve client identities and certificates without bundling the panel executable. Restore onto an installed panel with recovery restore --installed --bundle FILE.
-          - Group large Telegram backups by host and Tehran time. Expire delivered copies after a day and include current and archived logs in every backup. Log retention is independently configurable (default: keep indefinitely).
+          - Restore one Telegram backup ZIP or all numbered parts and their manifest from panel settings.
+          - OpenVPN inbounds use TCP on their configured port, including after an upgrade or backup restore.
+          - Subscriber pages and the file API supply the OpenVPN profile without the synthetic Trojan entry.
 
           ### Install or upgrade on Linux amd64
 
@@ -192,7 +190,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VERSION=v1.10.0-rc.7
+          VERSION=v1.10.0-rc.8
           gh release view "$VERSION" --json assets,targetCommitish --jq '.targetCommitish' | grep -Fx "$GITHUB_SHA"
           gh release view "$VERSION" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets"
           grep -Fx stargate-ui-amd64 "$RUNNER_TEMP/release-assets"
@@ -200,12 +198,12 @@ jobs:
           git fetch origin refs/heads/main:refs/remotes/origin/main
           git switch --detach origin/main
           # Never overwrite concurrent installer changes or downgrade a newer release.
-          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.6}"' deploy.sh
-          git show "$GITHUB_SHA:deploy.sh" > deploy.sh
           grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.7}"' deploy.sh
+          git show "$GITHUB_SHA:deploy.sh" > deploy.sh
+          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8}"' deploy.sh
           bash -n deploy.sh
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add deploy.sh
-          git commit -m "Promote verified RC7 to standard installer"
+          git commit -m "Promote verified RC8 to standard installer"
           git push origin HEAD:refs/heads/main

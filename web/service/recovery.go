@@ -535,7 +535,12 @@ func readRecoveryStatus(dir string) (RecoveryStatus, error) {
 }
 
 func writeRecoveryStatus(dir string, status RecoveryStatus) error {
-	data, err := json.Marshal(status)
+	return writeRecoveryJSON(filepath.Join(dir, "status.json"), status)
+}
+
+func writeRecoveryJSON(path string, value any) error {
+	dir := filepath.Dir(path)
+	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
@@ -548,7 +553,7 @@ func writeRecoveryStatus(dir string, status RecoveryStatus) error {
 	if err := errors.Join(err, temp.Sync(), temp.Close()); err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), filepath.Join(dir, "status.json"))
+	return os.Rename(temp.Name(), path)
 }
 
 func RecoveryBundles() ([]RecoveryStatus, error) {
@@ -944,15 +949,15 @@ func (r *recoveryInput) Close() error {
 }
 
 func RestoreRecovery(input io.Reader, identity age.Identity, root string, apply bool) (RecoveryManifest, error) {
-	return restoreRecovery(input, identity, root, apply, false)
+	return restoreRecovery(input, identity, root, apply, false, nil)
 }
 
 // RestoreInstalledRecovery verifies the archive before stopping the installed service.
 func RestoreInstalledRecovery(input io.Reader, identity age.Identity) (RecoveryManifest, error) {
-	return restoreRecovery(input, identity, "/", true, true)
+	return restoreRecovery(input, identity, "/", true, true, nil)
 }
 
-func restoreRecovery(input io.Reader, identity age.Identity, root string, apply, replace bool) (RecoveryManifest, error) {
+func restoreRecovery(input io.Reader, identity age.Identity, root string, apply, replace bool, check func(RecoveryManifest) error) (RecoveryManifest, error) {
 	staging, err := os.MkdirTemp("", "recovery-verify-")
 	if err != nil {
 		return RecoveryManifest{}, err
@@ -972,6 +977,11 @@ func restoreRecovery(input io.Reader, identity age.Identity, root string, apply,
 	manifest, err := read(reader, staging)
 	if err != nil || !apply {
 		return manifest, err
+	}
+	if check != nil {
+		if err := check(manifest); err != nil {
+			return manifest, err
+		}
 	}
 	dest, err := os.OpenRoot(root)
 	if err != nil {

@@ -62,7 +62,7 @@ var uiSettingsBlobs = map[model.Protocol]string{
 }`,
 
 	model.OPENVPN: `{
-  "udpEnable": true,
+  "udpEnable": false,
   "tcpEnable": true,
   "tcpPort": 1194,
   "separatePorts": false,
@@ -432,7 +432,7 @@ func TestDefaultSettingsForRoundTripsIntoTheProtocolStruct(t *testing.T) {
 	t.Run("openvpn", func(t *testing.T) {
 		var s openvpnSettings
 		unmarshalDefaults(t, model.OPENVPN, &s)
-		if s.UdpEnable == nil || !*s.UdpEnable || s.TcpEnable == nil || !*s.TcpEnable {
+		if s.UdpEnable == nil || *s.UdpEnable || s.TcpEnable == nil || !*s.TcpEnable {
 			t.Errorf("transports: udp=%v tcp=%v", s.UdpEnable, s.TcpEnable)
 		}
 		if s.TcpPort != 1194 || s.SeparatePorts == nil || *s.SeparatePorts {
