@@ -205,6 +205,9 @@ func sslResolveProfile(name string) (string, string, error) {
 // resolve is precisely how web.go:541-556 ends up silently serving plain HTTP after
 // the next restart. That check is the reason this cannot be a plain setting write.
 func (s *SSLService) Assign(profile string, targets []string) error {
+	sslInventoryMu.Lock()
+	defer sslInventoryMu.Unlock()
+
 	_, root, err := sslResolveProfile(profile)
 	if err != nil {
 		return err
@@ -271,6 +274,9 @@ func (s *SSLService) Assign(profile string, targets []string) error {
 // from memory until it is restarted, which gives an operator who clears the wrong
 // listener the whole session to put it back.
 func (s *SSLService) Unassign(targets []string) error {
+	sslInventoryMu.Lock()
+	defer sslInventoryMu.Unlock()
+
 	var panel, sub bool
 	for _, t := range targets {
 		switch strings.ToLower(strings.TrimSpace(t)) {

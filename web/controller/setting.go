@@ -97,6 +97,10 @@ func (a *SettingController) initRouter(g *gin.RouterGroup) {
 	// would use for a set of names, without contacting anything.
 	g.POST("/ssl/suggest", a.sslSuggest)
 	g.GET("/ssl/consumers", a.sslConsumers)
+	inventory := g.Group("/ssl/inventory", requireSuperAdmin())
+	inventory.GET("", a.sslInventory)
+	inventory.POST("/import", a.sslInventoryImport)
+	inventory.POST("/apply-nginx", a.sslInventoryApplyNginx)
 	g.POST("/ssl/start", requireSuperAdmin(), a.sslStart)
 	g.POST("/ssl/use-managed", requireSuperAdmin(), a.sslUseManaged)
 	// The other half of the switch: clearing a listener's setting so it stops

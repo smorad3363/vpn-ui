@@ -225,6 +225,9 @@
       // a reset is one assignment.
       ssl: {
         loading: false,
+        inventory: null,
+        inventoryEnabled: {{ if .root }}true{{ else }}false{{ end }},
+        nginx: { open: false, profile: '', target: '' },
         // busy covers the one-shot mutations that are not a background run: the
         // three switches and a delete. Kept apart from `running`, which means an
         // operation is in flight server-side.
@@ -552,73 +555,101 @@
       // ---------------------------------------------------------------------
       async loadSslStatus() {
         this.ssl.loading = true;
-        // No profile parameter. The page draws every certificate the host holds,
-        // so it asks for the whole picture; the per-profile fields in the reply
-        // are what each row is built from.
-        const msg = await HttpUtil.get('/panel/setting/ssl/status');
-        this.ssl.loading = false;
-        if (!msg || !msg.success || !msg.obj) return;
-        this.ssl.status = msg.obj;
+        try {
+          const [msg, inventory] = await Promise.all([
+            HttpUtil.get('/panel/setting/ssl/status'),
+            this.ssl.inventoryEnabled ? HttpUtil.get('/panel/setting/ssl/inventory') : null
+          ]);
+          if (msg && msg.success && msg.obj) this.ssl.status = msg.obj;
+          this.ssl.inventory = inventory && inventory.success ? inventory.obj : null;
+        } finally {
+          this.ssl.loading = false;
+        }
       },
-      // --- The row model ------------------------------------------------------
-      // One row per certificate this panel manages.
-      //
-      // ONLY managed ones, because certificates installed by deploy.sh and the
-      // stargate-ui.sh menu are taken over at startup now (main.go, before the TLS
-      // listener is built) rather than waiting behind a button on this page.
-      //
-      // NOT ADOPTED FROM HERE, deliberately. The TLS reloader is pinned to the
-      // path it was constructed with for the life of the process, so adopting from
-      // a running panel would rewrite the setting without moving the listener: the
-      // panel would keep serving the old path while its renewals went into the
-      // store. Anything that turns up after boot is taken over on the next start,
-      // which is the same moment it could begin being served anyway.
-      //
-      // A profile holding nothing is deliberately not a row either. It is a
-      // directory waiting for an issuance, and drawing it would put "no
-      // certificate yet" in a table of certificates.
       sslRows() {
         const st = this.ssl.status;
         if (!st) return [];
-        const rows = [];
-
-        (st.profiles || []).forEach(p => {
-          if (!p.active) return;
-          const a = p.active;
-          const ids = a.identifiers || [];
-          rows.push({
+        const inventory = this.ssl.inventory || {};
+        const infoFields = a => ({
+          name: (a.identifiers || [])[0] || a.subject || '',
+          title: (a.identifiers || []).join(', '),
+          identifiers: a.identifiers || [],
+          extraNames: Math.max(0, (a.identifiers || []).length - 1),
+          issuer: a.issuer || '',
+          level: this.sslHealthLevel(a),
+          health: this.sslHealthText(a),
+          lifePct: this.sslLifePct(a),
+          staging: !!a.staging,
+          selfSigned: !!a.selfSigned,
+          chainIncomplete: !a.hasIntermediates,
+        });
+        const rows = (st.profiles || []).filter(p => p.active).map(p => {
+          const info = infoFields(p.active);
+          const uses = (inventory.profiles || {})[p.name] || [];
+          return {
+            ...info,
             key: 'p:' + p.name,
             kind: 'managed',
             profile: p.name === 'default' ? '' : p.name,
-            name: ids.length ? ids[0] : p.name,
-            title: ids.join(', '),
-            extraNames: Math.max(0, ids.length - 1),
-            identifiers: ids,
-            issuer: a.issuer || '',
+            name: info.name || p.name,
             nickname: p.nickname || '',
-            level: this.sslHealthLevel(a),
-            health: this.sslHealthText(a),
-            lifePct: this.sslLifePct(a),
-            staging: !!a.staging,
-            selfSigned: !!a.selfSigned,
-            keyMismatch: !a.keyMatchesLeaf,
-            chainIncomplete: !a.hasIntermediates,
+            keyMismatch: !p.active.keyMatchesLeaf,
             usedByPanel: !!p.usedByPanel,
             usedBySub: !!p.usedBySub,
-            // Absent means ON, matching the server: every certificate that existed
-            // before the toggle did keeps renewing.
             autoRenew: p.autoRenew !== false,
-            // Only a certificate that is actually usable can be assigned, and the
-            // server refuses the rest anyway. Disabling the switch says so before
-            // the click instead of after it.
             assignable: true,
-            // The default profile is where issuance lands and the service refuses
-            // to remove it, so the menu item is dead rather than misleading.
-            deletable: p.name !== 'default',
-          });
+            deletable: p.name !== 'default' && !p.usedByPanel && !p.usedBySub && !uses.length && !inventory.incomplete,
+            uses,
+          };
         });
 
-        return rows;
+        return rows.concat((inventory.external || []).map(cert => ({
+          ...infoFields(cert.info),
+          key: 'e:' + cert.id, kind: 'external', id: cert.id, path: cert.path,
+          importable: cert.importable, uses: cert.uses || []
+        })));
+      },
+      sslUseState(state) {
+        return {
+          serving: '{{ i18n "pages.settings.ssl.inventoryServing" }}',
+          pending: '{{ i18n "pages.settings.ssl.inventoryPending" }}',
+          configured: '{{ i18n "pages.settings.ssl.inventoryConfigured" }}',
+        }[state];
+      },
+      sslUseLabel(usage) {
+        return {
+          panel: '{{ i18n "pages.settings.ssl.tagPanel" }}',
+          subscription: '{{ i18n "pages.settings.ssl.tagSub" }}',
+        }[usage.kind] || usage.name;
+      },
+      async sslImport(row) {
+        this.ssl.busy = true;
+        try {
+          const result = await HttpUtil.post('/panel/setting/ssl/inventory/import', { certificate: row.id });
+          if (result && result.success) {
+            await this.loadSslStatus();
+            await this.getAllSetting();
+          }
+        } finally {
+          this.ssl.busy = false;
+        }
+      },
+      sslOpenNginx(row) {
+        this.ssl.nginx = { open: true, profile: row.profile, target: '' };
+      },
+      async sslApplyNginx() {
+        const { target, profile } = this.ssl.nginx;
+        if (!target || this.ssl.busy) return;
+        this.ssl.busy = true;
+        try {
+          const result = await HttpUtil.post('/panel/setting/ssl/inventory/apply-nginx', { target, profile });
+          if (result && result.success) {
+            this.ssl.nginx.open = false;
+            await this.loadSslStatus();
+          }
+        } finally {
+          this.ssl.busy = false;
+        }
       },
       sslMoreNames(row) {
         return '{{ i18n "pages.settings.ssl.cardMoreNames" }}'.replace('{n}', row.extraNames);

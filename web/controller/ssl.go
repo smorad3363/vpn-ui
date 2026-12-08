@@ -118,6 +118,21 @@ func (a *SettingController) sslStatus(c *gin.Context) {
 	jsonObj(c, st, nil)
 }
 
+func (a *SettingController) sslInventory(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, a.sslService.Inventory(), nil)
+}
+
+func (a *SettingController) sslInventoryImport(c *gin.Context) {
+	err := a.sslService.ImportInventoryCertificate(c.PostForm("certificate"))
+	jsonMsg(c, I18nWeb(c, "pages.settings.ssl.inventoryImport"), err)
+}
+
+func (a *SettingController) sslInventoryApplyNginx(c *gin.Context) {
+	err := a.sslService.ApplyInventoryNginx(sslProfileParam(c), c.PostForm("target"))
+	jsonMsg(c, I18nWeb(c, "pages.settings.ssl.inventoryApplied"), err)
+}
+
 // sslRunStatus is the poll target for the live console.
 //
 // Two endpoints (start, then poll) rather than one streaming response, copying

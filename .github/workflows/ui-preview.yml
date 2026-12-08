@@ -1,16 +1,17 @@
-name: Build isolated UI preview
+name: Build isolated preview
 on:
   push:
     branches:
       - preview/clients-responsive
+      - preview/certificate-manager
 permissions:
   contents: write
 concurrency:
-  group: clients-responsive-preview
+  group: preview-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   preview:
-    if: github.ref == 'refs/heads/preview/clients-responsive'
+    if: github.ref == 'refs/heads/preview/clients-responsive' || github.ref == 'refs/heads/preview/certificate-manager'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +32,17 @@ jobs:
           node test_unit/export_test/model.test.js
           node test_unit/client_preview_test.js
           go test ./sub -run '^TestSubscriptionHTMLAssetsAtEveryBasePath$' -count=1
+      - name: Verify certificate inventory and nginx cutover
+        if: github.ref == 'refs/heads/preview/certificate-manager'
+        env:
+          VPNUI_LOG_FOLDER: ${{ runner.temp }}/preview-logs
+        run: |
+          set -euo pipefail
+          go test ./web/service ./web/controller -run 'TestSSL|TestAPIDetail' -count=1
+          sudo -n apt-get update -q
+          sudo -n apt-get install -y --no-install-recommends nginx
+          go test ./web/service -c -o "$RUNNER_TEMP/ssl-inventory.test"
+          sudo -n env VPNUI_TEST_NGINX=/usr/sbin/nginx "$RUNNER_TEMP/ssl-inventory.test" -test.run '^TestSSLInventoryNginxApplyRollbackAndRenewal$' -test.v
       - name: Cache fingerprints
         id: fingerprints
         run: |
@@ -102,7 +114,11 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
-          [[ "$VERSION" == v1.10.0-rc.8-ui.* ]]
+          case "$GITHUB_REF" in
+            refs/heads/preview/clients-responsive) [[ "$VERSION" == v1.10.0-rc.8-ui.* ]] ;;
+            refs/heads/preview/certificate-manager) [[ "$VERSION" == v1.10.0-rc.8-cert.* ]] ;;
+            *) exit 1 ;;
+          esac
           test -s build/out/stargate-ui-amd64
           (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
-          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title "$VERSION (UI preview)" --notes "Isolated UI preview; source $GITHUB_SHA. Not promoted to main. Browser acceptance pending."
+          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title "$VERSION (preview)" --notes "Preview from $GITHUB_REF at $GITHUB_SHA. Install on a test instance."
