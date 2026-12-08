@@ -209,6 +209,9 @@ func (l *rotatingLog) prune(headroom int64) error {
 }
 
 type RequestEvent struct {
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+	DurationMS *float64 `json:"durationMs,omitempty"`
+	Detail *RequestDetail `json:"detail,omitempty"`
 	At      time.Time `json:"at"`
 	ID      string    `json:"id"`
 	Method  string    `json:"method"`
@@ -217,6 +220,23 @@ type RequestEvent struct {
 	IP      string    `json:"ip,omitempty"`
 	HTTP    int       `json:"http"`
 	Success *bool     `json:"success,omitempty"`
+}
+
+// RequestDetail contains bounded, sanitized diagnostics, never raw credentials.
+type RequestDetail struct {
+	RequestType string `json:"requestType,omitempty"`
+	ResponseType string `json:"responseType,omitempty"`
+	Query any `json:"query,omitempty"`
+	Params any `json:"params,omitempty"`
+	Request any `json:"request,omitempty"`
+	Response any `json:"response,omitempty"`
+	RequestBytes int64 `json:"requestBytes"`
+	ResponseBytes int64 `json:"responseBytes"`
+	FirstWriteMS *float64 `json:"firstWriteMs,omitempty"`
+	RequestTruncated bool `json:"requestTruncated,omitempty"`
+	ResponseTruncated bool `json:"responseTruncated,omitempty"`
+	WriteError bool `json:"writeError,omitempty"`
+	ContextCanceled bool `json:"contextCanceled,omitempty"`
 }
 
 var auditOnce sync.Once
@@ -246,6 +266,7 @@ func RequestEvents(match func(RequestEvent) bool) ([]RequestEvent, error) {
 	var rows []RequestEvent
 	read := func(reader io.Reader) error {
 		scanner := bufio.NewScanner(reader)
+		scanner.Buffer(make([]byte, 64<<10), 1<<20)
 		for scanner.Scan() {
 			var event RequestEvent
 			if json.Unmarshal(scanner.Bytes(), &event) == nil && match(event) {

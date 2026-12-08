@@ -142,7 +142,9 @@ func TestLegacyHTTPContractFixture(t *testing.T) {
 	if rc {
 		var routes []string
 		for _, route := range router.Routes() {
-			if !strings.HasPrefix(route.Path, base+"panel/setting/telegram/recovery") {
+			// These new super-admin-only diagnostic controls are additive, not legacy bot routes.
+			if !strings.HasPrefix(route.Path, base+"panel/setting/telegram/recovery") &&
+				route.Path != base+"panel/sales/requests/detail-settings" {
 				routes = append(routes, route.Method+" "+route.Path)
 			}
 		}

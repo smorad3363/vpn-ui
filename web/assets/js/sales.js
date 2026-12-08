@@ -39,7 +39,7 @@ function initSales({ root, labels }) {
             profile: null, profileProducts: [], freezeForm: null, action: null, codes: null,
             ownership: { accountId: null, userId: null, reason: '' },
             credit: { unit: '', amount: 0, reason: '', key: operationKey() },
-            events: [], emptyEvents: false, filters: {}
+            events: [], emptyEvents: false, filters: { ip: "" }, detailSettings: { enabled: false, ip: "", minutes: 30, expiresAt: null }
         },
         computed: {
             initialUnits() {
@@ -231,9 +231,15 @@ function initSales({ root, labels }) {
                     }
                 });
             },
+            saveDetailSettings() {
+                return this.run(async () => {
+                    this.detailSettings = await request("/requests/detail-settings", this.detailSettings);
+                }, true);
+            },
             loadEvents(view) {
                 this.view = view;
                 return this.run(async () => {
+                    if (view === "requests") this.detailSettings = await request("/requests/detail-settings");
                     const query = new URLSearchParams(Object.entries(this.filters).filter(([key, value]) => key !== 'date' && value));
                     if (this.filters.date) query.set('since', Date.parse(this.filters.date + 'T00:00:00+03:30'));
                     this.events = await request('/' + view + '?' + query) || [];

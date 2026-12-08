@@ -29,6 +29,8 @@ func AuditRequests() gin.HandlerFunc {
 			return
 		}
 		id := uuid.NewString()
+		started := time.Now()
+		capture := beginAPIDetail(c, started)
 		defer func() {
 			route := c.FullPath()
 			// Route templates may include the private panel base path.
@@ -48,7 +50,9 @@ func AuditRequests() gin.HandlerFunc {
 			default:
 				method = "(other)"
 			}
+			elapsed := float64(time.Since(started)) / float64(time.Millisecond)
 			event := logger.RequestEvent{
+				StartedAt: &started, DurationMS: &elapsed,
 				At: time.Now().UTC(), ID: id, Method: method, Route: route,
 				Actor: c.GetInt(auditActorKey), IP: c.ClientIP(), HTTP: c.Writer.Status(),
 			}
@@ -56,6 +60,9 @@ func AuditRequests() gin.HandlerFunc {
 				if success, ok := value.(bool); ok {
 					event.Success = &success
 				}
+			}
+			if capture != nil {
+				event.Detail = capture.finish(c)
 			}
 			logger.RecordRequest(event)
 		}()

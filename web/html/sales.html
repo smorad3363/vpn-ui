@@ -121,6 +121,13 @@
 
   <article v-else-if="view === 'events' || view === 'requests'" class="sales-card">
     <h2>[[ view === 'events' ? labels.events : labels.requests ]]</h2>
+    <form v-if="view === 'requests'" class="sales-grid sales-editor" @submit.prevent="saveDetailSettings">
+      <label>Detailed API logs<input type="checkbox" v-model="detailSettings.enabled"></label>
+      <label>Capture IP (empty = all API callers)<input v-model.trim="detailSettings.ip" dir="ltr" placeholder="91.107.239.227"></label>
+      <label>Duration (minutes)<input v-model.number="detailSettings.minutes" type="number" min="1" max="120" required></label>
+      <div class="sales-actions"><button class="ant-btn ant-btn-primary" :disabled="busy">{{ i18n "save" }}</button></div>
+      <small class="sales-wide">[[ detailSettings.expiresAt ? 'Capture expires: ' + new Date(detailSettings.expiresAt).toLocaleString() : 'Capture inactive' ]]. Passwords, tokens, cookies and private keys are never displayed. Capture automatically stops after the selected duration or a restart.</small>
+    </form>
     <form class="sales-grid" @submit.prevent="loadEvents(view)">
       <label>{{ i18n "sales.actorId" }}<input v-model.number="filters.actor_id" type="number" min="1"></label>
       <label v-if="view === 'events'">{{ i18n "sales.operatorId" }}<input v-model.number="filters.user_id" type="number" min="1"></label>
@@ -128,6 +135,7 @@
       <label v-if="view === 'events'">{{ i18n "sales.action" }}<input v-model.trim="filters.action"></label>
       <label v-if="view === 'events'">{{ i18n "sales.wallet" }}<input v-model.trim="filters.unit"></label>
       <label v-if="view === 'requests'">{{ i18n "sales.route" }}<input v-model.trim="filters.route" dir="ltr"></label>
+      <label v-if="view === 'requests'">IP<input v-model.trim="filters.ip" dir="ltr"></label>
       <label v-if="view === 'requests'">HTTP<input v-model.number="filters.http" type="number" min="100" max="599"></label>
       <label>{{ i18n "sales.since" }}<input v-model="filters.date" type="date"></label>
       <div class="sales-actions"><button class="ant-btn" :disabled="busy">{{ i18n "search" }}</button></div>
@@ -138,7 +146,11 @@
       <span v-if="view === 'events'">[[ row.action ]] · [[ row.actorId ]] → [[ row.userId ]] · # [[ row.accountId ]]</span>
       <span v-if="view === 'events'">[[ money(row.before, row.unit) ]] → [[ money(row.after, row.unit) ]] [[ row.detail ]]</span>
       <span v-if="view === 'requests'" dir="ltr">[[ row.method ]] [[ row.route ]] · [[ row.ip ]] · [[ row.http ]]</span>
-      <span v-if="view === 'requests'">[[ labels.actorId ]] [[ row.actor || '—' ]] · [[ row.success == null ? '—' : row.success ]]</span>
+      <span v-if="view === 'requests'">[[ labels.actorId ]] [[ row.actor || '—' ]] · [[ row.success == null ? '—' : row.success ]] · [[ row.durationMs == null ? '—' : row.durationMs.toFixed(2) + ' ms' ]]</span>
+      <details v-if="view === 'requests' && row.detail" class="sales-wide" dir="ltr">
+        <summary>Request / response details · [[ row.id ]]</summary>
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:28rem;overflow:auto">[[ JSON.stringify(row.detail, null, 2) ]]</pre>
+      </details>
     </div>
   </article>
   {{ else }}

@@ -49,6 +49,8 @@ func NewSalesController(panel *gin.RouterGroup) {
 	root.POST("/seen", a.seen)
 	root.GET("/events", a.events)
 	root.GET("/requests", a.requests)
+	root.GET("/requests/detail-settings", a.apiDetailSettings)
+	root.POST("/requests/detail-settings", a.saveAPIDetailSettings)
 	root.GET("/recovery", a.recoveryStatus)
 	root.POST("/recovery/settings", a.recoverySettings)
 	root.POST("/recovery/run", a.recoveryRun)
@@ -353,7 +355,8 @@ func (a *SalesController) requests(c *gin.Context) {
 	since, _ := strconv.ParseInt(c.Query("since"), 10, 64)
 	events, err := logger.RequestEvents(func(event logger.RequestEvent) bool {
 		return (actor == 0 || event.Actor == actor) && (status == 0 || event.HTTP == status) &&
-			event.At.UnixMilli() >= since && strings.Contains(event.Route, c.Query("route"))
+			event.At.UnixMilli() >= since && strings.Contains(event.Route, c.Query("route")) &&
+			(c.Query("ip") == "" || event.IP == c.Query("ip"))
 	})
 	jsonObj(c, events, err)
 }
