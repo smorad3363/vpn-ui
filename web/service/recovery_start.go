@@ -34,16 +34,9 @@ func StartRestoredHost(manifest RecoveryManifest) error {
 	if filepath.Base(manifest.Database) != filepath.Base(config.GetDBPath()) {
 		return errors.New("unexpected restored database name")
 	}
-	env := map[string]string{"VPNUI_DB_FOLDER": filepath.Dir(manifest.Database)}
-	for _, key := range recoveryEnvironment {
-		value := manifest.Env[key]
-		if value == "" || key == "VPNUI_DB_FOLDER" {
-			continue
-		}
-		if strings.ContainsAny(value, "\r\n\x00") {
-			return errors.New("invalid restored service environment")
-		}
-		env[key] = value
+	env, err := restoredServiceEnv(manifest)
+	if err != nil {
+		return err
 	}
 	for key, value := range env {
 		if err := os.Setenv(key, value); err != nil {
@@ -103,4 +96,29 @@ func StartRestoredHost(manifest RecoveryManifest) error {
 		}
 	}
 	return nil
+}
+
+func restoredServiceEnv(manifest RecoveryManifest) (map[string]string, error) {
+	env := map[string]string{"VPNUI_DB_FOLDER": filepath.Dir(manifest.Database)}
+	for _, key := range recoveryEnvironment {
+		value := manifest.Env[key]
+		if value == "" || key == "VPNUI_DB_FOLDER" {
+			continue
+		}
+		if strings.ContainsAny(value, "\r\n\x00") {
+			return nil, errors.New("invalid restored service environment")
+		}
+		env[key] = value
+	}
+	// The recovery command can be run from a separate binary. Use the restored
+	// install's directory for both provisioning and future service starts.
+	bin := env["VPNUI_BIN_FOLDER"]
+	if bin == "" {
+		bin = "bin"
+	}
+	if !filepath.IsAbs(bin) {
+		bin = filepath.Join(filepath.Dir(manifest.Executable), bin)
+	}
+	env["VPNUI_BIN_FOLDER"] = bin
+	return env, nil
 }

@@ -412,19 +412,19 @@ func (a *InboundController) processSales(radius *service.RadiusService) {
 }
 
 func (a *SalesController) recoveryStatus(c *gin.Context) {
-	settings, err := service.RecoverySettings()
+	settings, err := service.LegacyRecoverySettings()
 	if err != nil {
 		jsonMsg(c, "", err)
 		return
 	}
-	bundles, err := service.RecoveryBundles()
-	jsonObj(c, gin.H{"settings": settings, "bundles": bundles, "telegram": service.RecoveryBotConfigured()}, err)
+	bundles, err := service.LegacyRecoveryBundles()
+	jsonObj(c, gin.H{"settings": settings, "bundles": bundles, "telegram": service.LegacyRecoveryBotConfigured()}, err)
 }
 
 func (a *SalesController) recoverySettings(c *gin.Context) {
-	var form service.RecoveryPreferences
+	var form service.LegacyRecoveryPreferences
 	if bindSales(c, &form) {
-		jsonMsg(c, "", service.SaveRecoverySettings(form))
+		jsonMsg(c, "", service.SaveLegacyRecoverySettings(form))
 	}
 }
 
@@ -433,14 +433,14 @@ func (a *SalesController) recoveryRun(c *gin.Context) {
 		Create bool `json:"create"`
 	}
 	if bindSales(c, &form) {
-		go service.RunPortableRecovery(form.Create)
+		go service.RunLegacyRecovery(form.Create)
 		jsonMsg(c, "", nil)
 	}
 }
 
 func (a *SalesController) recoveryDownload(c *gin.Context) {
 	id := c.Param("id")
-	path, err := service.RecoveryDownload(id)
+	path, err := service.LegacyRecoveryDownload(id)
 	if err != nil {
 		c.Status(http.StatusNotFound)
 		return

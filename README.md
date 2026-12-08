@@ -101,10 +101,10 @@ This fork extends the upstream STARGATE-UI with additional account automation, s
 
 ### Fresh installation
 
-Run the installer on amd64 Linux with systemd. It downloads the latest published binary.
+Run the installer on amd64 Linux with systemd. It downloads and verifies the binary for the specified release.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.2/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.2 bash
 ```
 
 ### Upgrade an existing Stargate installation
@@ -112,7 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.s
 The installer requires an existing Stargate binary and database. It backs up both files before upgrading.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
+curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.2/deploy.sh | sudo env REQUIRE_EXISTING=1 VPNUI_RELEASE=v1.10.0-rc.2 bash
 ```
 
 ## Uninstalling the Panel
@@ -331,28 +331,19 @@ The existing upstream and Stargate donation addresses shown in the panel are lis
 
 ## Release candidate and portable recovery
 
-The stable release stays at `v1.9.4.1`. The next candidate is installed by pinning both the installer and the asset. The installer verifies the asset SHA-256 before changing the service.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.1/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.1 bash
-```
+The [install command](#installing-the-panel) pins both the installer and the asset to `v1.10.0-rc.2`. The installer verifies the asset SHA-256 before changing the service.
 
 An in-place installation takes a pre-upgrade database and binary snapshot. Use that snapshot if rolling back after the new billing features have been used.
 
-Generate the recovery key on a machine you control. Keep the key file off the panel host and enter the printed public key in **Services → Backup and restore**. The private chat ID is the administrator's personal Telegram chat with the configured bot.
+Under **Panel settings → Telegram Bot**, enable the bot and save its token and private admin chat IDs. The panel queues the first full backup after you save these settings. Set the interval in minutes in **Full backup**. Periodic reports, archived API logs, login notifications and expiry reminders have separate controls.
 
-```bash
-umask 077
-./stargate-ui recovery key > recovery.key
-```
-
-A full bundle includes a consistent database snapshot, the panel executable, the referenced TLS files, the panel's configured runtime files, and a manifest of paths, domains and listeners. The panel retains the previous healthy copy if a new copy fails. Telegram delivery uses numbered encrypted parts with a separate manifest.
+The ZIP includes a consistent database snapshot, the panel executable, referenced TLS files, the panel's configured runtime files, and a manifest of paths, domains and listeners. The panel retains the previous healthy copy if a new copy fails. A small archive arrives as one ZIP. Larger archives arrive in numbered parts with a separate manifest.
 
 On a blank server, verify a complete bundle or the downloaded parts beside their manifest before installing any panel data. A verified manifest lists addresses and listeners that may need matching network configuration. Keep each customer's public hostname, port and TLS or VPN identity when moving DNS or an external tunnel.
 
 ```bash
-./stargate-ui recovery restore --bundle recovery.parts.json --identity recovery.key
-sudo ./stargate-ui recovery restore --bundle recovery.parts.json --identity recovery.key --apply --start
+./stargate-ui recovery restore --bundle recovery.zip
+sudo ./stargate-ui recovery restore --bundle recovery.zip --apply --start
 ```
 
-The first command verifies the archive without writing to the destination. The second restores the original file paths and prepares and starts the active protocols. Existing target files cause the restore to stop. External DNS, tunnels, firewall rules and certificates tied to a previous IP need the corresponding host configuration.
+For a multipart download, pass its `.parts.json` file as the bundle. To restore an older encrypted archive, provide its key with `--identity`. The first command verifies the archive without writing to the destination. The second restores the original file paths and prepares and starts the active protocols. Existing target files cause the restore to stop. External DNS, tunnels, firewall rules and certificates tied to a previous IP need the corresponding host configuration.

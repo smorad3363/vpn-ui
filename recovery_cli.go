@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"os"
 
+	"filippo.io/age"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 )
 
 func recoveryCLI(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: recovery key | recovery restore --bundle FILE --identity FILE [--apply [--start]]")
+		return errors.New("usage: recovery restore --bundle FILE [--identity FILE] [--apply [--start]]")
 	}
 	switch args[0] {
 	case "key":
@@ -24,23 +25,27 @@ func recoveryCLI(args []string) error {
 		return nil
 	case "restore":
 		flags := flag.NewFlagSet("recovery restore", flag.ContinueOnError)
-		path := flags.String("bundle", "", "complete .age bundle or .parts.json manifest")
-		key := flags.String("identity", "", "offline recovery private key file")
+		path := flags.String("bundle", "", "backup ZIP, .parts.json manifest or older .age bundle")
+		key := flags.String("identity", "", "private key for an older encrypted backup")
 		root := flags.String("root", "/", "destination filesystem root")
 		apply := flags.Bool("apply", false, "restore verified files to a clean destination")
 		start := flags.Bool("start", false, "prepare the blank host and start the restored service")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
-		if *path == "" || *key == "" {
-			return errors.New("bundle and identity files are required")
+		if *path == "" {
+			return errors.New("a backup bundle is required")
 		}
 		if *start && (!*apply || *root != "/" || os.Geteuid() != 0) {
 			return errors.New("--start requires --apply on the root filesystem as root")
 		}
-		identity, err := service.RecoveryIdentity(*key)
-		if err != nil {
-			return err
+		var identity age.Identity
+		if *key != "" {
+			var err error
+			identity, err = service.RecoveryIdentity(*key)
+			if err != nil {
+				return err
+			}
 		}
 		input, err := service.OpenRecoveryInput(*path)
 		if err != nil {

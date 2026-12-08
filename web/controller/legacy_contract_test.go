@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,14 +61,24 @@ func TestLegacyHTTPContractFixture(t *testing.T) {
 	global.SetWebServer(legacyTestServer{cron.New()})
 	t.Cleanup(func() { global.SetWebServer(previous) })
 	NewAPIController(router.Group(base), nil)
+	rc := os.Getenv("VPNUI_API_CONTRACT_RC") == "1"
+	if rc {
+		t.Setenv("VPNUI_DB_FOLDER", t.TempDir())
+		NewXUIController(router.Group(base))
+	}
 
 	var sessionCookie *http.Cookie
 	var transcript []any
+	var currentSettings map[string]any
 	volatile := regexp.MustCompile(`("(created_at|updated_at|createdAt|updatedAt)"\s*:\s*)[0-9]+`)
-	call := func(name, method, route string, form url.Values, auth bool, status int, success *bool) {
+	call := func(name, method, route string, form url.Values, auth bool, status int, success *bool, jsonBody ...string) {
 		t.Helper()
-		request := httptest.NewRequest(method, base+route, strings.NewReader(form.Encode()))
-		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		body, contentType := form.Encode(), "application/x-www-form-urlencoded"
+		if len(jsonBody) != 0 {
+			body, contentType = jsonBody[0], "application/json"
+		}
+		request := httptest.NewRequest(method, base+route, strings.NewReader(body))
+		request.Header.Set("Content-Type", contentType)
 		request.Header.Set("X-Requested-With", "XMLHttpRequest")
 		if auth && sessionCookie != nil {
 			request.AddCookie(sessionCookie)
@@ -86,6 +97,12 @@ func TestLegacyHTTPContractFixture(t *testing.T) {
 			}
 			value = shape
 			if settings, ok := shape["obj"].(map[string]any); ok {
+				if name == "settings" {
+					currentSettings = make(map[string]any, len(settings))
+					for key, setting := range settings {
+						currentSettings[key] = setting
+					}
+				}
 				if data, ok := settings["settings"].(string); ok {
 					settings["settings"] = volatile.ReplaceAllString(data, "${1}0")
 				}
@@ -122,6 +139,34 @@ func TestLegacyHTTPContractFixture(t *testing.T) {
 	call("inbound", "GET", "panel/api/inbounds/get/"+id, nil, true, 200, &yes)
 	call("duplicate", "POST", "panel/api/inbounds/addClient", clientBody(4070908800000), true, 200, &no)
 	call("delete", "POST", "panel/api/inbounds/"+id+"/delClient/"+clientId, nil, true, 200, &yes)
+	if rc {
+		var routes []string
+		for _, route := range router.Routes() {
+			if !strings.HasPrefix(route.Path, base+"panel/setting/telegram/recovery") {
+				routes = append(routes, route.Method+" "+route.Path)
+			}
+		}
+		slices.Sort(routes)
+		transcript = append(transcript, []any{"registered RC routes", routes})
+		call("settings", "POST", "panel/setting/all", nil, true, 200, &yes)
+		if currentSettings == nil {
+			t.Fatal("legacy settings payload was missing")
+		}
+		currentSettings["tgBotBackup"] = true
+		currentSettings["tgBotChatId"] = "23"
+		updated, err := json.Marshal(currentSettings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call("settings update", "POST", "panel/setting/update", nil, true, 200, &yes, string(updated))
+		call("settings update readback", "POST", "panel/setting/all", nil, true, 200, &yes)
+		call("recovery defaults", "GET", "panel/sales/recovery", nil, true, 200, &yes)
+		call("recovery settings", "POST", "panel/sales/recovery/settings", nil, true, 200, &yes,
+			`{"recipient":"","chatId":23,"hours":2,"limitMiB":512}`)
+		call("recovery readback", "GET", "panel/sales/recovery", nil, true, 200, &yes)
+		call("recovery missing file", "GET", "panel/sales/recovery/download/recovery-fixture", nil, true, 404, nil)
+		call("telegram backup API with an inactive bot", "GET", "panel/api/backuptotgbot", nil, true, 200, nil)
+	}
 	data, err := json.Marshal(transcript)
 	if err != nil {
 		t.Fatal(err)

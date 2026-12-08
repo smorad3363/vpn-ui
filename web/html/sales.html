@@ -10,7 +10,6 @@
     <button class="ant-btn" @click="view = 'operators'">{{ i18n "sales.operators" }}</button>
     <button class="ant-btn" @click="loadEvents('events')">{{ i18n "sales.events" }}</button>
     <button class="ant-btn" @click="loadEvents('requests')">{{ i18n "sales.requests" }}</button>
-    <button class="ant-btn" @click="loadRecovery">{{ i18n "sales.recovery" }}</button>
   </nav>
 
   <template v-if="view === 'operators'">
@@ -140,26 +139,6 @@
       <span v-if="view === 'events'">[[ money(row.before, row.unit) ]] → [[ money(row.after, row.unit) ]] [[ row.detail ]]</span>
       <span v-if="view === 'requests'" dir="ltr">[[ row.method ]] [[ row.route ]] · [[ row.ip ]] · [[ row.http ]]</span>
       <span v-if="view === 'requests'">[[ labels.actorId ]] [[ row.actor || '—' ]] · [[ row.success == null ? '—' : row.success ]]</span>
-    </div>
-  </article>
-  <article v-else-if="view === 'recovery'" class="sales-card">
-    <h2>{{ i18n "sales.recovery" }}</h2>
-    <form v-if="recovery" class="sales-grid" @submit.prevent="saveRecovery">
-      <label class="sales-wide">{{ i18n "sales.recoveryPublic" }}<input v-model.trim="recovery.settings.recipient" dir="ltr"></label>
-      <label>{{ i18n "sales.backupChat" }}<input v-model.number="recovery.settings.chatId" type="number" min="0"></label>
-      <label>{{ i18n "sales.hours" }}<input v-model.number="recovery.settings.hours" type="number" min="1" max="168" required></label>
-      <label>{{ i18n "sales.diskLimit" }}<input v-model.number="recovery.settings.limitMiB" type="number" min="256" max="16384" required></label>
-      <div class="sales-actions sales-wide">
-        <button class="ant-btn ant-btn-primary" :disabled="busy">{{ i18n "save" }}</button>
-        <button type="button" class="ant-btn" @click="runRecovery(true)" :disabled="busy">{{ i18n "sales.backupNow" }}</button>
-        <button type="button" class="ant-btn" @click="runRecovery(false)" :disabled="busy">{{ i18n "sales.retry" }}</button>
-        <button type="button" class="ant-btn" @click="loadRecovery">{{ i18n "sales.refresh" }}</button>
-      </div>
-    </form>
-    <div class="sales-row" v-for="bundle in (recovery && recovery.bundles) || []" :key="bundle.id">
-      <div><strong>[[ date(bundle.created) ]]</strong><small>[[ bundle.id ]]</small></div>
-      <span>[[ labels.delivered ]] [[ bundle.delivered.startsWith('0001') ? labels.pending : date(bundle.delivered) ]] · [[ bundle.parts.filter(p => p.sent).length ]] / [[ bundle.parts.length ]]</span>
-      <a class="ant-btn" :href="api + '/recovery/download/' + bundle.id">{{ i18n "download" }}</a>
     </div>
   </article>
   {{ else }}

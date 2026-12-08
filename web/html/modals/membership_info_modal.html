@@ -33,6 +33,7 @@
       </span>
       <span class="ai-chip">[[ email ]]</span>
       <span class="mi-head-sp"></span>
+      <openvpn-download v-if="record.isOpenvpn" :record="record" :email="email"></openvpn-download>
       <!-- This membership only, the same pair the account panel puts on each row. -->
       <a-tooltip>
         <template slot="title">{{ i18n "pages.inbounds.exportTxt" }}</template>

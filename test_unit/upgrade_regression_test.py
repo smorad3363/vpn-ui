@@ -71,7 +71,7 @@ if [[ "$*" == */SHA256SUMS* ]]; then
     fi
     exit 0
 fi
-if [[ "$*" == *releases/latest/download/* || "$*" == *releases/download/v1.10.0-rc.1/* ]] &&
+if [[ "$*" == *releases/latest/download/* || "$*" == *releases/download/v1.10.0-rc.2/* ]] &&
    [[ "$*" != *" -I"* && "$*" != *"-fsIL"* ]]; then
     while (( $# )); do
         if [[ "$1" == "-o" ]]; then cp "$TEST_NEW" "$2"; exit; fi
@@ -145,13 +145,13 @@ esac
         self.assertEqual(self.bin.read_bytes(), self.original_bin)
 
     def test_pinned_release_checks_the_binary(self):
-        r = self.deploy(VPNUI_RELEASE="v1.10.0-rc.1")
+        r = self.deploy(VPNUI_RELEASE="v1.10.0-rc.2")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(self.bin.read_bytes(), self.new.read_bytes())
-        self.assertIn("release: v1.10.0-rc.1", r.stdout)
+        self.assertIn("release: v1.10.0-rc.2", r.stdout)
 
     def test_pinned_checksum_failure_preserves_the_installed_version(self):
-        r = self.deploy(VPNUI_RELEASE="v1.10.0-rc.1", TEST_BAD_CHECKSUM="1")
+        r = self.deploy(VPNUI_RELEASE="v1.10.0-rc.2", TEST_BAD_CHECKSUM="1")
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn("Release checksum mismatch", r.stdout)
         self.assertEqual(self.bin.read_bytes(), self.original_bin)

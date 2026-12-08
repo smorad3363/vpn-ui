@@ -445,6 +445,9 @@ func (s *OpenVpnService) GenerateAllConfigs(preserveLeases bool) error {
 	if len(inbounds) == 0 {
 		return nil
 	}
+	if err := prepareInboundRuntime(inbounds, "openvpn"); err != nil {
+		return err
+	}
 
 	for _, inbound := range inbounds {
 		if err := s.generateServerConfigs(inbound, preserveLeases); err != nil {

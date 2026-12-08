@@ -146,6 +146,9 @@ func (s *L2tpService) GenerateAllConfigs() error {
 	if len(inbounds) == 0 {
 		return nil
 	}
+	if err := prepareInboundRuntime(inbounds, "xl2tpd"); err != nil {
+		return err
+	}
 
 	if err := s.GenerateXl2tpdConfig(inbounds); err != nil {
 		return err

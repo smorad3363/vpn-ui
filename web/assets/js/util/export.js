@@ -258,6 +258,31 @@ const AccountExport = {
     return cards;
   },
 
+  // Keep the generic download and subscription contracts intact. The UI combines
+  // the existing profile with the current, caller-visible membership on demand.
+  async downloadOpenvpn(inboundId, email, transport) {
+    if (!email || !['udp', 'tcp'].includes(transport)) throw new Error('Invalid OpenVPN membership');
+    const base = '/panel/api/inbounds/';
+    const { data: row } = await axios.get(base + 'get/' + inboundId);
+    if (!row?.success || row.obj?.protocol !== 'openvpn') throw new Error('OpenVPN account unavailable');
+    const client = JSON.parse(row.obj.settings).clients.find(c => c.email === email);
+    if (!client || ![client.id, client.password].every(value =>
+      typeof value === 'string' && value.length && !/[\r\n\x00]/.test(value)
+      && !value.trimStart().toLowerCase().startsWith('</auth-user-pass'))) {
+      throw new Error('Cannot embed the credentials for this OpenVPN account');
+    }
+    const { data, headers } = await axios.get(base + inboundId + '/ovpn/' + transport, { params: { email } });
+    if (!headers['content-type']?.startsWith('application/x-openvpn-profile')
+      || typeof data !== 'string' || !/^auth-user-pass$/m.test(data)) {
+      throw new Error(data?.msg || 'OpenVPN profile unavailable');
+    }
+    const content = data.replace(/^auth-user-pass$/m,
+      () => ['<auth-user-pass>', client.id, client.password, '</auth-user-pass>'].join('\n'));
+    const name = client.id.replace(/[^a-zA-Z0-9._-]/g, '_');
+    FileManager.downloadTextFile(content, name + '-' + inboundId + '-' + transport + '.ovpn',
+      { type: 'application/x-openvpn-profile' });
+  },
+
   // _fetchConfigs pulls a protocol's server-rendered client configs for one account
   // (WireGuard-C .conf devices, or SSH endpoints with their ssh:// link).
   async _fetchConfigs(inboundId, email, endpoint) {

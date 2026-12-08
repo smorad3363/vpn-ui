@@ -39,7 +39,7 @@ function initSales({ root, labels }) {
             profile: null, profileProducts: [], freezeForm: null, action: null, codes: null,
             ownership: { accountId: null, userId: null, reason: '' },
             credit: { unit: '', amount: 0, reason: '', key: operationKey() },
-            recovery: null, events: [], emptyEvents: false, filters: {}
+            events: [], emptyEvents: false, filters: {}
         },
         computed: {
             initialUnits() {
@@ -240,24 +240,10 @@ function initSales({ root, labels }) {
                     this.emptyEvents = !this.events.length;
                 });
             },
-            loadRecovery() {
-                this.view = 'recovery';
-                return this.run(async () => { this.recovery = await request('/recovery'); });
-            },
-            saveRecovery() {
-                return this.run(() => request('/recovery/settings', this.recovery.settings), true);
-            },
-            runRecovery(create) {
-                return this.run(async () => {
-                    await request('/recovery/run', { create });
-                    this.message = labels.preparing;
-                });
-            }
         },
         async mounted() {
             await this.run(() => this.refresh());
             const params = new URLSearchParams(location.search);
-            if (root && params.get('view') === 'recovery') await this.loadRecovery();
             const target = params.get('operator');
             if (root && target && this.operators.some(user => user.id === Number(target) && user.isReseller)) {
                 await this.editProfile(Number(target));

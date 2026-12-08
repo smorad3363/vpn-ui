@@ -579,6 +579,35 @@ ok(AE._network({ protocol: "wg-c" }, {}) === "", "wg-c network suffix is empty")
 ok(AE._network({ protocol: "vless" }, { stream: { network: "tcp", isTls: true } }) === "tcp/TLS",
   "xray keeps its transport suffix");
 
+// Personal OpenVPN downloads must use the current membership and leave the API profile generic.
+const members = [{ email: 'account-a', id: 'login-a', password: 'pass$&a' },
+  { email: 'account-b', id: 'login-b', password: 'pass-b' }];
+const generic = 'client\nremote vpn.example 1195\nauth-user-pass\n<ca>\nexample\n</ca>\n';
+let profileError = false;
+global.axios = { get: async (url, options) => {
+  if (url === '/panel/api/inbounds/get/5') return { data: { success: true,
+    obj: { protocol: 'openvpn', settings: JSON.stringify({ clients: members }) } } };
+  if (!members.some(c => c.email === options.params.email)) throw new Error('unknown account');
+  if (profileError) return { data: { msg: 'transport unavailable' }, headers: { 'content-type': 'application/json' } };
+  return { data: generic, headers: { 'content-type': 'application/x-openvpn-profile' } };
+} };
+for (const [i, proto] of ['udp', 'tcp'].entries()) {
+  await AE.downloadOpenvpn(5, members[i].email, proto);
+  ok(txtCapture.filename === members[i].id + '-5-' + proto + '.ovpn', 'account-specific OpenVPN filename');
+  ok(txtCapture.content === generic.replace('auth-user-pass', () =>
+    ['<auth-user-pass>', members[i].id, members[i].password, '</auth-user-pass>'].join('\n')),
+    'profile preserves endpoint and certificate and embeds only the selected account');
+}
+for (const scenario of ['missing', 'error', 'newline', 'closing tag']) {
+  txtCapture = null;
+  profileError = scenario === 'error';
+  if (scenario === 'newline') members[0].password = 'line1\nline2';
+  if (scenario === 'closing tag') members[0].password = '</auth-user-pass>';
+  try { await AE.downloadOpenvpn(5, scenario === 'missing' ? 'missing' : members[0].email, 'udp'); }
+  catch (_) {}
+  ok(txtCapture === null, 'no invalid OpenVPN download for ' + scenario);
+}
+
 // ---- verdict ------------------------------------------------------------
 console.log("");
 if (failures.length) {

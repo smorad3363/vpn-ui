@@ -7,6 +7,7 @@
      It reads two names out of the surrounding scope: `record` (the DBInbound) and
      `client` (the account's entry in it). -->
   <div class="bo-client-actions">
+    <openvpn-download v-if="record.isOpenvpn" :record="record" :email="client.email"></openvpn-download>
     <a-tooltip>
       <template slot="title">{{ i18n "qrCode" }}</template>
       <!-- MTProto used to need a per-client mode check here. The modes are the
@@ -60,4 +61,30 @@
       </a-popconfirm>
     </a-tooltip>
   </div>
+{{end}}
+
+{{define "component/openvpnDownload"}}
+<script>
+  Vue.component('openvpn-download', {
+    props: ['record', 'email'],
+    delimiters: ['[[', ']]'],
+    template: `<a-space size="small"><a-button v-for="proto in transports" :key="proto" size="small"
+      icon="download" @click.stop="save(proto)">.ovpn [[ proto.toUpperCase() ]]</a-button></a-space>`,
+    computed: {
+      transports() {
+        const settings = this.record.toInbound().settings;
+        return ['udp', 'tcp'].filter(proto => settings[proto + 'Enable']);
+      },
+    },
+    methods: {
+      async save(proto) {
+        try {
+          await AccountExport.downloadOpenvpn(this.record.id, this.email, proto);
+        } catch (error) {
+          this.$message.error(error.message);
+        }
+      },
+    },
+  });
+</script>
 {{end}}

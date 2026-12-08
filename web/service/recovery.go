@@ -2,6 +2,7 @@ package service
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"crypto/sha256"
 	"crypto/tls"
@@ -17,7 +18,6 @@ import (
 	"runtime"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +32,9 @@ const recoveryFormat = 1
 const recoveryPartSize = 18 << 20
 const recoveryFileLimit = 20000
 const recoveryRestoreLimit = 32 << 30
+const recoveryManifestLimit = 16 << 20
+const defaultRecoveryMinutes = 24 * 60
+const defaultRecoveryLimitMiB = 4096
 
 type RecoveryFile struct {
 	Name   string `json:"name"`
@@ -72,53 +75,73 @@ type RecoveryPart struct {
 }
 
 type RecoveryStatus struct {
-	Id           string         `json:"id"`
-	Created      time.Time      `json:"created"`
-	Delivered    time.Time      `json:"delivered"`
-	Recipient    string         `json:"recipient"`
-	SHA256       string         `json:"sha256"`
-	Size         int64          `json:"size"`
-	Parts        []RecoveryPart `json:"parts"`
-	ManifestSent bool           `json:"manifestSent"`
-	ChatId       int64          `json:"chatId,omitempty"`
+	Id           string                     `json:"id"`
+	Created      time.Time                  `json:"created"`
+	Delivered    time.Time                  `json:"delivered"`
+	Recipient    string                     `json:"recipient"`
+	SHA256       string                     `json:"sha256"`
+	Size         int64                      `json:"size"`
+	Parts        []RecoveryPart             `json:"parts"`
+	ManifestSent bool                       `json:"manifestSent"`
+	ChatId       int64                      `json:"chatId,omitempty"`
+	ZIP          bool                       `json:"zip,omitempty"`
+	Deliveries   map[int64]RecoveryDelivery `json:"deliveries,omitempty"`
+}
+
+type RecoveryDelivery struct {
+	PartsSent int       `json:"partsSent"`
+	Delivered time.Time `json:"delivered"`
 }
 
 type RecoveryPreferences struct {
-	Recipient string `json:"recipient"`
-	ChatId    int64  `json:"chatId"`
-	Hours     int    `json:"hours"`
-	LimitMiB  int64  `json:"limitMiB"`
+	Minutes  int   `json:"minutes" form:"minutes"`
+	LimitMiB int64 `json:"limitMiB" form:"limitMiB"`
 }
 
 var recoveryMu sync.Mutex
 
+const zipRecoveryPreferencesKey = "telegramZIPBackupPreferences"
+
 func RecoveryPath() string { return filepath.Join(config.GetDBFolderPath(), "recovery") }
 
 func RecoverySettings() (RecoveryPreferences, error) {
-	out := RecoveryPreferences{Hours: 24, LimitMiB: 4096}
+	out := RecoveryPreferences{Minutes: defaultRecoveryMinutes, LimitMiB: defaultRecoveryLimitMiB}
 	var settings SettingService
-	value, err := settings.getString("portableRecovery")
-	if err != nil || value == "" {
+	stored, err := settings.getSetting(zipRecoveryPreferencesKey)
+	if database.IsNotFound(err) {
+		legacy, err := LegacyRecoverySettings()
+		if err != nil {
+			return out, err
+		}
+		return RecoveryPreferences{Minutes: legacy.Hours * 60, LimitMiB: legacy.LimitMiB}, nil
+	}
+	if err != nil {
 		return out, err
 	}
-	err = json.Unmarshal([]byte(value), &out)
-	return out, err
+	if err := json.Unmarshal([]byte(stored.Value), &out); err != nil {
+		return out, err
+	}
+	return out, out.validate()
+}
+
+func (preferences RecoveryPreferences) validate() error {
+	if preferences.Minutes < 1 || preferences.Minutes > 7*24*60 ||
+		preferences.LimitMiB < 256 || preferences.LimitMiB > 16384 {
+		return errors.New("invalid backup interval or disk limit")
+	}
+	return nil
 }
 
 func SaveRecoverySettings(preferences RecoveryPreferences) error {
-	if _, err := age.ParseX25519Recipient(preferences.Recipient); err != nil && preferences.Recipient != "" {
-		return errors.New("invalid recovery public key")
-	}
-	if preferences.Hours < 1 || preferences.Hours > 168 || preferences.LimitMiB < 256 ||
-		preferences.LimitMiB > 16384 || preferences.ChatId < 0 {
-		return errors.New("invalid recovery schedule, disk limit or destination")
+	if err := preferences.validate(); err != nil {
+		return err
 	}
 	data, err := json.Marshal(preferences)
 	if err != nil {
 		return err
 	}
 	var settings SettingService
-	return settings.setString("portableRecovery", string(data))
+	return settings.setString(zipRecoveryPreferencesKey, string(data))
 }
 
 func snapshotRecoveryDB(path string) error {
@@ -417,49 +440,6 @@ func (w *boundedRecoveryWriter) Write(data []byte) (int, error) {
 	return n, err
 }
 
-func writeRecoveryBundle(output io.Writer, recipient age.Recipient, inv recoveryInventory) error {
-	encrypted, err := age.Encrypt(output, recipient)
-	if err != nil {
-		return err
-	}
-	compressed := gzip.NewWriter(encrypted)
-	tw := tar.NewWriter(compressed)
-	for i := range inv.manifest.Files {
-		file := &inv.manifest.Files[i]
-		source, err := os.Open(inv.sources[file.Path])
-		if err != nil {
-			return err
-		}
-		hash := sha256.New()
-		err = tw.WriteHeader(&tar.Header{Name: file.Name, Typeflag: tar.TypeReg, Mode: 0o600, Size: file.Size})
-		if err == nil {
-			_, err = io.CopyN(io.MultiWriter(tw, hash), source, file.Size)
-		}
-		if err == nil {
-			var extra [1]byte
-			if n, _ := source.Read(extra[:]); n != 0 {
-				err = fmt.Errorf("file changed while creating recovery bundle: %q", file.Path)
-			}
-		}
-		source.Close()
-		if err != nil {
-			return err
-		}
-		file.SHA256 = hex.EncodeToString(hash.Sum(nil))
-	}
-	manifest, err := json.Marshal(inv.manifest)
-	if err != nil {
-		return err
-	}
-	if err := tw.WriteHeader(&tar.Header{Name: "manifest.json", Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(manifest))}); err != nil {
-		return err
-	}
-	if _, err := tw.Write(manifest); err != nil {
-		return err
-	}
-	return errors.Join(tw.Close(), compressed.Close(), encrypted.Close())
-}
-
 func readRecoveryStatus(dir string) (RecoveryStatus, error) {
 	var status RecoveryStatus
 	read, err := os.ReadFile(filepath.Join(dir, "status.json"))
@@ -505,6 +485,9 @@ func RecoveryBundles() ([]RecoveryStatus, error) {
 		if err != nil {
 			return nil, err
 		}
+		if status.Id != entry.Name() {
+			return nil, errors.New("backup record does not match its directory")
+		}
 		bundles = append(bundles, status)
 	}
 	sort.Slice(bundles, func(i, j int) bool { return bundles[i].Created.After(bundles[j].Created) })
@@ -512,18 +495,14 @@ func RecoveryBundles() ([]RecoveryStatus, error) {
 }
 
 func CreateRecoveryBundle(settings RecoveryPreferences) (RecoveryStatus, error) {
+	return createRecoveryBundle(settings, nil)
+}
+
+func createRecoveryBundle(settings RecoveryPreferences, recipient *age.X25519Recipient) (RecoveryStatus, error) {
 	if !recoveryMu.TryLock() {
 		return RecoveryStatus{}, errors.New("recovery work is already running")
 	}
 	defer recoveryMu.Unlock()
-	recipient, err := age.ParseX25519Recipient(settings.Recipient)
-	if err != nil {
-		return RecoveryStatus{}, errors.New("configure the recovery public key")
-	}
-	return createRecoveryBundle(settings, recipient)
-}
-
-func createRecoveryBundle(settings RecoveryPreferences, recipient age.Recipient) (RecoveryStatus, error) {
 	dir := RecoveryPath()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return RecoveryStatus{}, err
@@ -548,7 +527,7 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient age.Recipient)
 	}
 	for i := len(existing) - 1; i > 0 && (i > 2 || budget <= needed); i-- {
 		bundle := existing[i]
-		path, err := recoveryBundleFile(bundle.Id)
+		path, err := recoveryBundleFile(bundle)
 		if err != nil {
 			return RecoveryStatus{}, err
 		}
@@ -556,7 +535,7 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient age.Recipient)
 			return RecoveryStatus{}, err
 		}
 		budget += bundle.Size
-		if bundle.Delivered.IsZero() {
+		if bundle.ZIP && bundle.Delivered.IsZero() {
 			_ = SetOperationalAlert("backup/retention", 3, "An older queued backup expired while retaining the latest local copy")
 		}
 	}
@@ -585,19 +564,27 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient age.Recipient)
 		return RecoveryStatus{}, err
 	}
 	id := "recovery-" + time.Now().UTC().Format("20060102T150405Z") + "-" + uuid.NewString()[:8]
-	status := RecoveryStatus{Id: id, Created: inv.manifest.Created, Recipient: settings.Recipient}
+	status := RecoveryStatus{Id: id, Created: inv.manifest.Created, ZIP: recipient == nil}
+	if recipient != nil {
+		status.Recipient = recipient.String()
+	}
 	budget -= inv.manifest.Files[0].Size
 	if budget <= 0 {
 		return status, errors.New("insufficient recovery disk budget")
 	}
-	file, err := os.OpenFile(filepath.Join(staging, id+".age"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	file, err := os.OpenFile(filepath.Join(staging, status.archiveName()), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return status, err
 	}
 	defer file.Close()
 	digest := sha256.New()
 	bounded := &boundedRecoveryWriter{writer: io.MultiWriter(file, digest), left: budget}
-	if err := writeRecoveryBundle(bounded, recipient, inv); err != nil {
+	if recipient == nil {
+		err = writeRecoveryZIP(bounded, inv)
+	} else {
+		err = writeLegacyRecoveryBundle(bounded, recipient, inv)
+	}
+	if err != nil {
 		return status, err
 	}
 	status.Size = budget - bounded.left
@@ -612,7 +599,7 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient age.Recipient)
 			return status, err
 		}
 		status.Parts = append(status.Parts, RecoveryPart{
-			Name: id + ".part-" + fmt.Sprintf("%04d", len(status.Parts)+1),
+			Name: status.partName(len(status.Parts)),
 			Size: size, SHA256: hex.EncodeToString(partHash.Sum(nil)),
 		})
 	}
@@ -642,8 +629,11 @@ func recoveryDestination(path string) (string, error) {
 	return local, nil
 }
 
-func readRecoveryBundle(input io.Reader, identity age.Identity, staging string) (RecoveryManifest, error) {
+func readEncryptedRecoveryBundle(input io.Reader, identity age.Identity, staging string) (RecoveryManifest, error) {
 	var manifest RecoveryManifest
+	if identity == nil {
+		return manifest, errors.New("a private key is required to restore an older encrypted backup")
+	}
 	decrypted, err := age.Decrypt(input, identity)
 	if err != nil {
 		return manifest, err
@@ -669,7 +659,7 @@ func readRecoveryBundle(input io.Reader, identity age.Identity, staging string) 
 		}
 		left -= header.Size
 		if header.Name == "manifest.json" {
-			if header.Size > 16<<20 {
+			if header.Size > recoveryManifestLimit {
 				return manifest, errors.New("invalid recovery manifest size")
 			}
 			data, err := io.ReadAll(tr)
@@ -684,17 +674,11 @@ func readRecoveryBundle(input io.Reader, identity age.Identity, staging string) 
 		if len(extracted) == recoveryFileLimit || header.Name != "files/"+fmt.Sprintf("%06d", len(extracted)+1) {
 			return manifest, errors.New("invalid recovery entry order")
 		}
-		target := filepath.Join(staging, filepath.Base(header.Name))
-		file, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		entry, err := extractRecoveryFile(staging, header.Name, tr)
 		if err != nil {
 			return manifest, err
 		}
-		hash := sha256.New()
-		n, err := io.Copy(io.MultiWriter(file, hash), tr)
-		if err := errors.Join(err, file.Close()); err != nil {
-			return manifest, err
-		}
-		extracted[header.Name] = RecoveryFile{Size: n, SHA256: hex.EncodeToString(hash.Sum(nil))}
+		extracted[header.Name] = entry
 	}
 	// Drain through the final AEAD chunk and the gzip checksum.
 	if size, err := io.Copy(io.Discard, io.LimitReader(compressed, 1)); err != nil || size != 0 {
@@ -703,26 +687,41 @@ func readRecoveryBundle(input io.Reader, identity age.Identity, staging string) 
 	if size, err := io.Copy(io.Discard, io.LimitReader(decrypted, 1)); err != nil || size != 0 {
 		return manifest, errors.New("unexpected trailing data in recovery bundle")
 	}
+	return manifest, validateRecoveryInventory(manifest, extracted, staging)
+}
+
+func extractRecoveryFile(staging, name string, input io.Reader) (RecoveryFile, error) {
+	target := filepath.Join(staging, filepath.Base(name))
+	file, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return RecoveryFile{}, err
+	}
+	digest := sha256.New()
+	n, err := io.Copy(io.MultiWriter(file, digest), input)
+	return RecoveryFile{Size: n, SHA256: hex.EncodeToString(digest.Sum(nil))}, errors.Join(err, file.Close())
+}
+
+func validateRecoveryInventory(manifest RecoveryManifest, extracted map[string]RecoveryFile, staging string) error {
 	if manifest.Format != recoveryFormat || manifest.Arch != runtime.GOARCH || manifest.OS != runtime.GOOS ||
 		manifest.Version == "" || len(manifest.Files) != len(extracted) || manifest.Database == manifest.Executable {
-		return manifest, errors.New("incompatible recovery manifest")
+		return errors.New("incompatible recovery manifest")
 	}
 	seen := map[string]bool{}
 	dbFound, exeFound := false, false
 	for _, file := range manifest.Files {
 		actual, present := extracted[file.Name]
 		if !present || seen[file.Path] || file.Size != actual.Size || file.SHA256 != actual.SHA256 || file.Mode > 0o777 {
-			return manifest, errors.New("invalid file checksum, mode or path in recovery manifest")
+			return errors.New("invalid file checksum, mode or path in recovery manifest")
 		}
 		if _, err := recoveryDestination(file.Path); err != nil {
-			return manifest, err
+			return err
 		}
 		delete(extracted, file.Name)
 		seen[file.Path] = true
 		if file.Path == manifest.Database {
 			dbFound = true
 			if err := database.ValidateSQLiteDB(filepath.Join(staging, filepath.Base(file.Name))); err != nil {
-				return manifest, err
+				return err
 			}
 		}
 		if file.Path == manifest.Executable && file.Mode&0o100 != 0 {
@@ -730,13 +729,13 @@ func readRecoveryBundle(input io.Reader, identity age.Identity, staging string) 
 		}
 	}
 	if !dbFound || !exeFound {
-		return manifest, errors.New("recovery bundle lacks the original executable or database")
+		return errors.New("recovery bundle lacks the original executable or database")
 	}
-	return manifest, nil
+	return nil
 }
 
 // OpenRecoveryInput accepts either the whole bundle or its numbered parts. An
-// authenticated full-stream read verifies order, completeness and integrity.
+// per-file checksums verify order, completeness and integrity.
 func OpenRecoveryInput(path string) (io.ReadCloser, error) {
 	if !strings.HasSuffix(path, ".parts.json") {
 		return os.Open(path)
@@ -760,7 +759,7 @@ func OpenRecoveryInput(path string) (io.ReadCloser, error) {
 		}
 	}()
 	for i, part := range status.Parts {
-		if part.Name != status.Id+".part-"+fmt.Sprintf("%04d", i+1) || filepath.Base(part.Name) != part.Name ||
+		if part.Name != status.partName(i) || filepath.Base(part.Name) != part.Name ||
 			part.Size <= 0 || part.Size > recoveryPartSize {
 			return nil, errors.New("invalid recovery part name or size")
 		}
@@ -799,7 +798,18 @@ func RestoreRecovery(input io.Reader, identity age.Identity, root string, apply 
 		return RecoveryManifest{}, err
 	}
 	defer os.RemoveAll(staging)
-	manifest, err := readRecoveryBundle(input, identity, staging)
+	reader := bufio.NewReader(input)
+	signature, err := reader.Peek(4)
+	if err != nil {
+		return RecoveryManifest{}, err
+	}
+	read := readRecoveryZIP
+	if string(signature) != "PK\x03\x04" {
+		read = func(input io.Reader, staging string) (RecoveryManifest, error) {
+			return readEncryptedRecoveryBundle(input, identity, staging)
+		}
+	}
+	manifest, err := read(reader, staging)
 	if err != nil || !apply {
 		return manifest, err
 	}
@@ -861,27 +871,46 @@ func RecoveryIdentity(path string) (age.Identity, error) {
 	return nil, errors.New("invalid recovery private key file")
 }
 
-func recoveryBundleFile(id string) (string, error) {
+func (s RecoveryStatus) archiveName() string {
+	if s.ZIP {
+		return s.Id + ".zip"
+	}
+	return s.Id + ".age"
+}
+
+func (s RecoveryStatus) partName(index int) string {
+	name := s.Id
+	if s.ZIP {
+		name = s.archiveName()
+	}
+	return fmt.Sprintf("%s.part-%04d", name, index+1)
+}
+
+func recoveryDirectory(id string) (string, error) {
 	if !strings.HasPrefix(id, "recovery-") || filepath.Base(id) != id {
 		return "", errors.New("invalid recovery id")
 	}
-	return filepath.Join(RecoveryPath(), id, id+".age"), nil
+	return filepath.Join(RecoveryPath(), id), nil
 }
 
-func RecoveryDownload(id string) (string, error) { return recoveryBundleFile(id) }
-
-func (s RecoveryStatus) pendingCount() int {
-	count := 0
-	for _, part := range s.Parts {
-		if !part.Sent {
-			count++
-		}
+func recoveryBundleFile(status RecoveryStatus) (string, error) {
+	dir, err := recoveryDirectory(status.Id)
+	if err != nil {
+		return "", err
 	}
-	return count
+	return filepath.Join(dir, status.archiveName()), nil
 }
 
-func recoveryStatusDetail(status RecoveryStatus) string {
-	return status.Id + " · " + strconv.Itoa(status.pendingCount()) + " parts pending"
+func RecoveryDownload(id string) (string, error) {
+	dir, err := recoveryDirectory(id)
+	if err != nil {
+		return "", err
+	}
+	status, err := readRecoveryStatus(dir)
+	if err != nil || status.Id != id {
+		return "", errors.New("backup archive was not found")
+	}
+	return recoveryBundleFile(status)
 }
 
 func RecoveryGenerateKeys() (public, private string, err error) {
