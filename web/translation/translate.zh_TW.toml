@@ -662,6 +662,7 @@
 "tgRecoveryQueued" = "備份請求已排入佇列。重新整理清單以查看傳送狀態。"
 "tgRecoveryPending" = "等待傳送至 Telegram"
 "tgBotReport" = "定期報告"
+"tgRecoveryLogDays" = "記錄在伺服器上的保留天數（0 表示永久保留）"
 "tgBotRequestLogs" = "傳送已封存的 API 日誌"
 "tgExpiryReminders" = "帳號到期提醒"
 "tgNotifyLogin" = "登入通知"

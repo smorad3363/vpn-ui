@@ -663,6 +663,7 @@
 "tgRecoveryQueued" = "Copia solicitada. Actualiza la lista para ver el estado del envío."
 "tgRecoveryPending" = "Pendiente de envío a Telegram"
 "tgBotReport" = "Informes periódicos"
+"tgRecoveryLogDays" = "Días que se conservan los registros en el servidor (0 para conservarlos indefinidamente)"
 "tgBotRequestLogs" = "Enviar registros archivados de la API"
 "tgExpiryReminders" = "Recordatorios de vencimiento de cuentas"
 "tgNotifyLogin" = "Notificación de Inicio de Sesión"

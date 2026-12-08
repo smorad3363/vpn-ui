@@ -662,6 +662,7 @@
 "tgRecoveryQueued" = "Permintaan cadangan masuk antrean. Muat ulang daftar untuk melihat status pengiriman."
 "tgRecoveryPending" = "Menunggu pengiriman ke Telegram"
 "tgBotReport" = "Laporan berkala"
+"tgRecoveryLogDays" = "Jumlah hari penyimpanan log di server (0 untuk menyimpan tanpa batas waktu)"
 "tgBotRequestLogs" = "Kirim arsip log API"
 "tgExpiryReminders" = "Pengingat kedaluwarsa akun"
 "tgNotifyLogin" = "Notifikasi Login"

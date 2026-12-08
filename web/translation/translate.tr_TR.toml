@@ -662,6 +662,7 @@
 "tgRecoveryQueued" = "Yedekleme isteği sıraya alındı. Gönderim durumunu görmek için listeyi yenileyin."
 "tgRecoveryPending" = "Telegram’a gönderim bekleniyor"
 "tgBotReport" = "Düzenli raporlar"
+"tgRecoveryLogDays" = "Günlüklerin sunucuda saklanacağı gün sayısı (0 süresiz saklar)"
 "tgBotRequestLogs" = "Arşivlenen API günlüklerini gönder"
 "tgExpiryReminders" = "Hesap süre sonu hatırlatmaları"
 "tgNotifyLogin" = "Giriş Bildirimi"

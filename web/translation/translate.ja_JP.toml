@@ -662,6 +662,7 @@
 "tgRecoveryQueued" = "バックアップを受け付けました。一覧を更新すると送信状況を確認できます。"
 "tgRecoveryPending" = "Telegram への送信待ち"
 "tgBotReport" = "定期レポート"
+"tgRecoveryLogDays" = "サーバーでログを保存する日数（0 は無期限）"
 "tgBotRequestLogs" = "アーカイブ済み API ログを送信"
 "tgExpiryReminders" = "アカウントの有効期限通知"
 "tgNotifyLogin" = "ログイン通知"

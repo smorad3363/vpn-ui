@@ -663,6 +663,7 @@
 "tgRecoveryQueued" = "Đã đưa yêu cầu sao lưu vào hàng đợi. Tải lại danh sách để xem trạng thái gửi."
 "tgRecoveryPending" = "Đang chờ gửi qua Telegram"
 "tgBotReport" = "Báo cáo định kỳ"
+"tgRecoveryLogDays" = "Số ngày lưu nhật ký trên máy chủ (0 để giữ vô thời hạn)"
 "tgBotRequestLogs" = "Gửi nhật ký API đã lưu trữ"
 "tgExpiryReminders" = "Nhắc tài khoản sắp hết hạn"
 "tgNotifyLogin" = "Thông báo Đăng nhập"

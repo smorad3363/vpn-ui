@@ -662,6 +662,7 @@
 "tgRecoveryQueued" = "Backup solicitado. Atualize a lista para ver o status do envio."
 "tgRecoveryPending" = "Aguardando envio para o Telegram"
 "tgBotReport" = "Relatórios periódicos"
+"tgRecoveryLogDays" = "Dias para manter os logs no servidor (0 para manter por tempo indeterminado)"
 "tgBotRequestLogs" = "Enviar logs arquivados da API"
 "tgExpiryReminders" = "Lembretes de vencimento de contas"
 "tgNotifyLogin" = "Notificação de Login"

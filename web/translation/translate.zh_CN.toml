@@ -663,6 +663,7 @@
 "tgRecoveryQueued" = "备份请求已排队。刷新列表以查看发送状态。"
 "tgRecoveryPending" = "等待发送到 Telegram"
 "tgBotReport" = "定期报告"
+"tgRecoveryLogDays" = "日志在服务器上的保留天数（0 表示永久保留）"
 "tgBotRequestLogs" = "发送已归档的 API 日志"
 "tgExpiryReminders" = "账户到期提醒"
 "tgNotifyLogin" = "登录通知"
