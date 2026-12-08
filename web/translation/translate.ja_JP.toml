@@ -954,6 +954,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "使用中"
+"inventoryPending" = "設定済み、以前の証明書を提示中"
+"inventoryConfigured" = "設定済み、提示中の証明書は未確認"
+"inventoryNoUse" = "使用先が見つかりません"
+"inventoryImport" = "証明書をインポート"
+"inventoryApplyNginx" = "Nginx に適用"
+"inventoryApplyPanel" = "パネルとサブスクリプションの設定を適用"
+"inventoryApply" = "適用"
+"inventorySelectSite" = "Nginx サイトを選択"
+"inventoryApplied" = "証明書を適用し、確認しました"
+"inventoryPartial" = "一部のパスを確認できませんでした。削除するにはサービスの参照をすべて確認してください。"
+"inventoryMissing" = "証明書ファイルが存在しないか、読み取れません"
 "noneTitle" = "証明書はまだありません"
 "noneDesc" = "このサーバーは平文 HTTP で接続されるため、ブラウザーが警告を出します。接続に使うアドレスを入力すれば、Let's Encrypt から無料の証明書を取得します。"
 "healthValid" = "あと{days}日有効です"

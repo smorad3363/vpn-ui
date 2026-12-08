@@ -955,6 +955,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "Đang sử dụng"
+"inventoryPending" = "Đã cấu hình, vẫn đang cung cấp chứng chỉ cũ"
+"inventoryConfigured" = "Đã cấu hình, chưa xác minh chứng chỉ đang hoạt động"
+"inventoryNoUse" = "Không phát hiện nơi sử dụng"
+"inventoryImport" = "Nhập chứng chỉ"
+"inventoryApplyNginx" = "Áp dụng cho Nginx"
+"inventoryApplyPanel" = "Áp dụng cài đặt bảng điều khiển và đăng ký"
+"inventoryApply" = "Áp dụng"
+"inventorySelectSite" = "Chọn trang web Nginx"
+"inventoryApplied" = "Đã áp dụng và xác minh chứng chỉ"
+"inventoryPartial" = "Không thể kiểm tra một số đường dẫn. Cần kiểm tra tất cả tham chiếu dịch vụ trước khi xóa."
+"inventoryMissing" = "Thiếu tệp chứng chỉ hoặc không đọc được"
 "noneTitle" = "Chưa có chứng chỉ"
 "noneDesc" = "Máy chủ này được truy cập bằng HTTP thường nên trình duyệt sẽ cảnh báo. Nhập địa chỉ dùng để truy cập nó và chúng tôi sẽ lấy một chứng chỉ miễn phí từ Let's Encrypt."
 "healthValid" = "Còn hiệu lực {days} ngày nữa"

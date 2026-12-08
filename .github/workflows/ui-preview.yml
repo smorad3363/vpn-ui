@@ -38,7 +38,8 @@ jobs:
           VPNUI_LOG_FOLDER: ${{ runner.temp }}/preview-logs
         run: |
           set -euo pipefail
-          go test ./web/service ./web/controller -run 'TestSSL|TestAPIDetail' -count=1
+          go test ./web ./web/service ./web/controller -run 'TestSSL|TestAPIDetail|TestTranslationKeyParity|TestAllTemplatesParse' -count=1
+          bash test_unit/compare_legacy_api.sh v1.10.0-rc.1
           sudo -n apt-get update -q
           sudo -n apt-get install -y --no-install-recommends nginx
           go test ./web/service -c -o "$RUNNER_TEMP/ssl-inventory.test"

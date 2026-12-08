@@ -955,6 +955,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "شهادة مستخدمة حاليًا"
+"inventoryPending" = "تم ضبطها وما زالت الخدمة تعرض الشهادة السابقة"
+"inventoryConfigured" = "تم ضبطها ولم يُتحقق من الشهادة المقدمة"
+"inventoryNoUse" = "لم يُكتشف أي استخدام"
+"inventoryImport" = "استيراد الشهادة"
+"inventoryApplyNginx" = "تطبيق على Nginx"
+"inventoryApplyPanel" = "تطبيق إعدادات اللوحة والاشتراك"
+"inventoryApply" = "تطبيق"
+"inventorySelectSite" = "اختر موقع Nginx"
+"inventoryApplied" = "تم تطبيق الشهادة والتحقق منها"
+"inventoryPartial" = "تعذر التحقق من بعض المسارات. يتطلب الحذف فحص مراجع الخدمات بالكامل."
+"inventoryMissing" = "ملف الشهادة مفقود أو غير قابل للقراءة"
 "noneTitle" = "لا توجد شهادة بعد"
 "noneDesc" = "يُوصل إلى هذا الخادم عبر HTTP عادي، لذلك تحذّر المتصفحات منه. اكتب العنوان الذي يُستخدم للوصول إليه وسنحصل على شهادة مجانية من Let's Encrypt."
 "healthValid" = "صالحة لمدة {days} يوماً أخرى"

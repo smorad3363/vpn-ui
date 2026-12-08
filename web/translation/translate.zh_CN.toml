@@ -955,6 +955,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "正在使用"
+"inventoryPending" = "已配置，仍在提供旧证书"
+"inventoryConfigured" = "已配置，尚未验证实际提供的证书"
+"inventoryNoUse" = "未检测到使用"
+"inventoryImport" = "导入证书"
+"inventoryApplyNginx" = "应用到 Nginx"
+"inventoryApplyPanel" = "应用面板和订阅设置"
+"inventoryApply" = "应用"
+"inventorySelectSite" = "选择 Nginx 站点"
+"inventoryApplied" = "已应用并验证证书"
+"inventoryPartial" = "部分证书路径无法检查。删除前需完整检查各服务的引用。"
+"inventoryMissing" = "证书文件缺失或无法读取"
 "noneTitle" = "还没有证书"
 "noneDesc" = "本服务器目前通过普通 HTTP 访问，浏览器会发出警告。输入用户访问它所用的地址，我们将从 Let's Encrypt 获取一张免费证书。"
 "healthValid" = "还有 {days} 天有效"

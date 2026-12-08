@@ -954,6 +954,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "Em uso agora"
+"inventoryPending" = "Configurado, o certificado anterior ainda está em uso"
+"inventoryConfigured" = "Configurado, certificado ativo não verificado"
+"inventoryNoUse" = "Nenhum uso detectado"
+"inventoryImport" = "Importar certificado"
+"inventoryApplyNginx" = "Aplicar no Nginx"
+"inventoryApplyPanel" = "Aplicar configurações do painel e da assinatura"
+"inventoryApply" = "Aplicar"
+"inventorySelectSite" = "Selecionar site do Nginx"
+"inventoryApplied" = "Certificado aplicado e verificado"
+"inventoryPartial" = "Alguns caminhos não puderam ser verificados. A exclusão exige verificar todas as referências dos serviços."
+"inventoryMissing" = "Arquivo do certificado ausente ou ilegível"
 "noneTitle" = "Ainda não há certificado"
 "noneDesc" = "Este servidor é acessado por HTTP sem criptografia, então os navegadores avisam. Digite o endereço usado para acessá-lo e vamos obter um certificado gratuito da Let's Encrypt."
 "healthValid" = "Válido por mais {days} dias"

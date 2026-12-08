@@ -954,6 +954,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "使用中"
+"inventoryPending" = "已設定，仍在提供舊憑證"
+"inventoryConfigured" = "已設定，尚未驗證實際提供的憑證"
+"inventoryNoUse" = "未偵測到使用"
+"inventoryImport" = "匯入憑證"
+"inventoryApplyNginx" = "套用到 Nginx"
+"inventoryApplyPanel" = "套用面板與訂閱設定"
+"inventoryApply" = "套用"
+"inventorySelectSite" = "選擇 Nginx 網站"
+"inventoryApplied" = "已套用並驗證憑證"
+"inventoryPartial" = "部分憑證路徑無法檢查。刪除前須完整檢查各服務的參照。"
+"inventoryMissing" = "憑證檔案遺失或無法讀取"
 "noneTitle" = "還沒有憑證"
 "noneDesc" = "本伺服器目前透過普通 HTTP 連線，瀏覽器會發出警告。輸入使用者連到它所用的位址，我們將向 Let's Encrypt 取得一張免費憑證。"
 "healthValid" = "還有 {days} 天有效"
