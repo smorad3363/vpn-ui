@@ -220,7 +220,9 @@ build_core() {
     done
 }
 
-fetch_geo
+if [[ "${CORE_SKIP_GEO:-0}" != "1" ]]; then
+    fetch_geo
+fi
 if [[ "${GEO_ONLY:-0}" != "1" ]]; then
     build_core
 fi
