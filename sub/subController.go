@@ -133,22 +133,15 @@ func (a *SUBController) subs(c *gin.Context) {
 
 	subId := c.Param("subid")
 	scheme, host, hostWithPort, hostHeader := a.subService.ResolveRequest(c)
-	subs, lastOnline, traffic, err := a.subService.GetSubs(subId, host)
-	// An empty link list is NOT an error: an account whose only inbounds are wg-c/awg
-	// has real usage and a real expiry to report, but no single-line raw form (its
-	// config comes from the Clash sub). Erroring here would hide the traffic/days page
-	// from exactly those accounts. GetSubs already errors when the subId matches nothing.
+	accept := c.GetHeader("Accept")
+	html := strings.Contains(strings.ToLower(accept), "text/html") || c.Query("html") == "1" || strings.EqualFold(c.Query("view"), "html")
+	sub, err := a.subService.loadSubscription(subId, host, html)
+	// A subscription can consist entirely of profiles or manual VPN settings.
+	// Those accounts still have a subscriber page and a usage header.
 	if err != nil {
 		c.String(400, "Error!")
 	} else {
-		result := ""
-		for _, sub := range subs {
-			result += sub + "\n"
-		}
-
-		// If the request expects HTML (e.g., browser) or explicitly asked (?html=1 or ?view=html), render the info page here
-		accept := c.GetHeader("Accept")
-		if strings.Contains(strings.ToLower(accept), "text/html") || c.Query("html") == "1" || strings.EqualFold(c.Query("view"), "html") {
+		if html {
 			// Build page data in service
 			subURL, subJsonURL, subClashURL := a.subService.BuildURLs(scheme, hostWithPort, a.subPath, a.subJsonPath, a.subClashPath, subId)
 			if !a.jsonEnabled {
@@ -166,7 +159,7 @@ func (a *SUBController) subs(c *gin.Context) {
 			// individual account URL. This also keeps root-path subscriptions
 			// working and avoids sending the secret subId in every asset URL.
 			basePathStr := strings.TrimRight(basePath.(string), "/") + "/"
-			page := a.subService.BuildPageData(subId, hostHeader, traffic, lastOnline, subs, subURL, subJsonURL, subClashURL, basePathStr)
+			page := a.subService.BuildPageData(subId, hostHeader, sub.traffic, sub.lastOnline, sub.links, subURL, subJsonURL, subClashURL, basePathStr)
 			// OpenVPN and WireGuard cannot be set up from a link: the page offers their
 			// config files as downloads. Rendered only for the browser view, since a
 			// subscription client has no use for them.
@@ -196,6 +189,7 @@ func (a *SUBController) subs(c *gin.Context) {
 				"result":          page.Result,
 				"configs":         page.Configs,
 				"sshApps":         page.SSHApps,
+				"connections":     sub.connections,
 				"subGuideEnable":  a.subGuideEnable,
 				"subGuideText":    a.subGuideText,
 				"renewalEnable":   a.renewalEnable,
@@ -207,6 +201,7 @@ func (a *SUBController) subs(c *gin.Context) {
 		}
 
 		// Add headers
+		traffic := sub.traffic
 		header := fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", traffic.Up, traffic.Down, traffic.Total, traffic.ExpiryTime/1000)
 		profileUrl := a.subProfileUrl
 		if profileUrl == "" {
@@ -214,6 +209,10 @@ func (a *SUBController) subs(c *gin.Context) {
 		}
 		a.ApplyCommonHeaders(c, header, a.updateInterval, a.subTitle, a.subSupportUrl, profileUrl, a.subAnnounce, a.subEnableRouting, a.subRoutingRules)
 
+		result := ""
+		if len(sub.links) > 0 {
+			result = strings.Join(sub.links, "\n") + "\n"
+		}
 		if a.subEncrypt {
 			c.String(200, base64.StdEncoding.EncodeToString([]byte(result)))
 		} else {

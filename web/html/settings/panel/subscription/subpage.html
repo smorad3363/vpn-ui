@@ -83,6 +83,15 @@
         margin-bottom: 14px;
     }
 
+    .subscription-page .sub-connection {
+        margin-bottom: 14px;
+    }
+
+    .subscription-page .sub-connection-value {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
     .subscription-page .sub-custom-guide {
         white-space: pre-wrap;
         line-height: 1.9;
@@ -300,6 +309,23 @@
                         </div>
                     </div>
                     <br />
+
+                    {{ range .connections }}
+                    <a-card size="small" class="sub-connection">
+                        <template #title>{{ .Protocol }}{{ if .Remark }} <span v-pre>{{ .Remark }}</span>{{ end }}</template>
+                        <a-descriptions bordered :column="1" size="small">
+                            <a-descriptions-item label='{{ i18n "host" }}'><span v-pre class="sub-connection-value" dir="ltr">{{ .Host }}</span></a-descriptions-item>
+                            <a-descriptions-item label='{{ i18n "pages.subscription.port" }}'>{{ .Port }}</a-descriptions-item>
+                            <a-descriptions-item label='{{ i18n "username" }}'><span v-pre class="sub-connection-value" dir="ltr">{{ .Username }}</span></a-descriptions-item>
+                            {{ if .Password }}
+                            <a-descriptions-item label='{{ i18n "password" }}'><span v-pre class="sub-connection-value" dir="ltr">{{ .Password }}</span></a-descriptions-item>
+                            {{ end }}
+                            {{ if .PSK }}
+                            <a-descriptions-item label='{{ i18n "pages.xray.wireguard.psk" }}'><span v-pre class="sub-connection-value" dir="ltr">{{ .PSK }}</span></a-descriptions-item>
+                            {{ end }}
+                        </a-descriptions>
+                    </a-card>
+                    {{ end }}
 
                     {{ if .subGuideEnable }}
                     {{ if .sshApps }}

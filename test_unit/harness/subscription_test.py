@@ -6,15 +6,10 @@ server. Asserts, per feature × per protocol:
 
   * stats — the `Subscription-Userinfo` header carries the account's quota + expiry for
     EVERY protocol (the remaining-days/traffic the subscriber page renders);
-  * raw link — the right per-protocol representation is present: native `vmess://`,
-    MTProto `tg://`, SSH `ssh://`, wg-c/awg `wireguard://`, the Xray-native three
-    `anytls://` / `tuic://` / `naive+…://`, and the credential VPNs
-    (openvpn/l2tp/pptp/openconnect/sstp/ikev2) a `trojan://` connection card whose name
-    carries "<Label> user=… pass=…". Where a link is useless without a specific
-    parameter, that parameter is asserted too (LINK_MUST_CARRY: tuic's `alpn=h3`);
-  * importable — EVERY protocol leaves at least one entry a subscription client can
-    parse, so the group is never imported empty and the quota header has something to
-    attach to (mtproto/ssh carry their native link plus that card);
+  * raw link — every raw entry uses the inbound's actual protocol, and essential
+    connection parameters are present (for example TUIC's `alpn=h3`);
+  * HTML — file-based and manual VPNs have a download or connection settings on
+    the subscriber page while their raw response contains no proxy entries;
   * clash — wg-c/awg appear in the Clash sub as `type: wireguard` (their full .conf,
     obfuscation included, only fits there);
   * json — the Xray-JSON sub carries the native protocols and cleanly OMITS the new
@@ -24,7 +19,6 @@ Runs after backup-restore (it enables the sub + restarts the panel), before warp
 """
 from __future__ import annotations
 
-import json
 import socket
 import time
 import uuid
@@ -34,20 +28,11 @@ from .model import SubTest, Status, PHASE_SUBSCRIPTION
 
 GB = 1024 ** 3
 
-# protocol -> substring that MUST appear in the RAW sub, matched against the
-# percent-DECODED body (the connection-card names arrive as %20-escaped fragments).
-RAW_MARKER = {
-    "openvpn": "OpenVPN user=",
-    "l2tp": "L2TP/IPsec user=",
-    "pptp": "PPTP user=",
-    "openconnect": "OpenConnect user=",
-    "sstp": "SSTP user=",
-    "ikev2": "IKEv2 user=",
+RAW_PREFIX = {
     "mtproto": "tg://proxy?server=",
     "ssh": "ssh://",
     "wg-c": "wireguard://",
     "awg": "wireguard://",
-    # Xray-native: their own native schemes, so no connection card is involved.
     "anytls": "anytls://",
     "tuic": "tuic://",
     # `naive+https://` (h2) or `naive+quic://` (h3): the scheme half is decided by the
@@ -55,22 +40,21 @@ RAW_MARKER = {
     # this harness happens to configure.
     "naive": "naive+",
 }
+HTML_MARKER = {
+    "openvpn": ".ovpn",
+    "gre": "/configs/gre-",
+    "l2tp": "L2TP",
+    "pptp": "PPTP",
+    "openconnect": "OpenConnect",
+    "sstp": "SSTP",
+    "ikev2": "IKEv2",
+}
 # TUIC's server side pins ALPN to h3, and sing-box / mihomo / the Rust tuic-client all
 # default to sending NO ALPN, which fails the handshake with an opaque
 # "tls: no application protocol" that names nothing an operator can act on. So the
 # share link carrying alpn=h3 is not cosmetic, it is what makes the link usable at all,
 # and it is asserted separately from the scheme above.
 LINK_MUST_CARRY = {"tuic": ("alpn=h3",)}
-# Every protocol must leave at least one line a subscription client can actually parse,
-# or the account imports as an empty group with no quota attached.
-IMPORTABLE_SCHEMES = ("vmess://", "vless://", "trojan://", "ss://", "wireguard://",
-                      "hysteria://", "hysteria2://",
-                      # The Xray-native three carry their OWN scheme and no connection
-                      # card: unlike a credential VPN (whose "link" is just a name with
-                      # user=/pass= in it) these are real proxy URIs that sing-box,
-                      # mihomo and v2rayN import directly, so the scheme IS the
-                      # importable entry.
-                      "anytls://", "tuic://", "naive+https://", "naive+quic://")
 CLASH_WG = {"wg-c", "awg"}
 
 
@@ -163,10 +147,9 @@ def run(panel, sc, cfg: dict, result, log=None) -> None:
 
     # --- 3. every protocol inbound: stats for ALL + right representation ----
     for proto, ib in list(sc.inbounds.items()):
-        marker = RAW_MARKER.get(proto, "__unmapped__")
         sid = "e2esub" + proto.replace("-", "")
 
-        def _one(proto=proto, ib=ib, marker=marker, sid=sid):
+        def _one(proto=proto, ib=ib, sid=sid):
             panel.set_client_subscription(ib.inbound_id, sid, total, expiry_ms)
             clash_ok = True
             if proto in CLASH_WG:
@@ -182,23 +165,23 @@ def run(panel, sc, cfg: dict, result, log=None) -> None:
             ui = _userinfo(rh)
             # The remaining-days/traffic stats must be present for EVERY protocol.
             stat_ok = ui.get("total") == total and ui.get("expire") == expiry_ms // 1000
-            decoded = unquote(rt)
-            rep_ok = marker in decoded
-            # ... and every protocol must leave something a client can import, or the
-            # stats above have no group to land on.
-            imp_ok = any(line.strip().startswith(IMPORTABLE_SCHEMES)
-                         for line in rt.splitlines())
+            lines = [line.strip() for line in rt.splitlines() if line.strip()]
+            if proto in HTML_MARKER:
+                marker = HTML_MARKER[proto]
+                hc, ht, _ = panel.fetch_sub(server_ip, port, state["sub"], f"{sid}?html=1")
+                raw_ok = not lines
+                html_ok = hc == 200 and marker in ht
+            else:
+                marker = RAW_PREFIX.get(proto, "__unmapped__")
+                raw_ok = bool(lines) and all(line.startswith(marker) for line in lines)
+                html_ok = True
             # Per-protocol parameters a link is USELESS without (see LINK_MUST_CARRY).
+            decoded = unquote(rt)
             missing = [p for p in LINK_MUST_CARRY.get(proto, ()) if p not in decoded]
-            if not (clash_ok and imp_ok and not missing):
-                return (False, f"stats={stat_ok} rep[{marker!r}]={rep_ok} "
-                               f"importable={imp_ok} clash={clash_ok} "
-                               f"missing_link_params={missing}")
-            return (stat_ok and rep_ok,
+            return (stat_ok and raw_ok and html_ok and clash_ok and not missing,
                     f"stats={stat_ok}(total={ui.get('total')},expire={ui.get('expire')}) "
-                    f"rep[{marker!r}]={rep_ok} importable=True"
-                    + (f" carries={list(LINK_MUST_CARRY[proto])}" if proto in LINK_MUST_CARRY else "")
-                    + (f" clash_wireguard={clash_ok}" if proto in CLASH_WG else ""))
+                    f"marker={marker!r} raw={raw_ok} html={html_ok} clash={clash_ok} "
+                    f"missing_link_params={missing}")
 
         subtest(f"{proto} sub", _one)
 

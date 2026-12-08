@@ -3,6 +3,7 @@ package sub
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,81 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
+
+func TestCredentialVPNSubscriptionAndExport(t *testing.T) {
+	newSubTestDB(t)
+	const subID = "manual-vpn"
+	const email = "vpn-client"
+	const password = "pw <&> [[1 + 1]]"
+	const host = "vpn.example.com"
+	const port = 52170
+	const subPath = "/sub/"
+	if err := database.GetDB().Create(&model.Setting{Key: "subPath", Value: subPath}).Error; err != nil {
+		t.Fatal(err)
+	}
+	enabled := subClient(email, subID)
+	enabled["password"] = password
+	disabled := subClient("disabled-client", subID)
+	disabled["enable"] = false
+	other := subClient("other-client", "other-sub")
+	inbound := seedSubInbound(t, model.L2TP, port, "Manual VPN", enabled, disabled, other)
+	settings, err := json.Marshal(map[string]any{
+		"clients":     []map[string]any{enabled, disabled, other},
+		"ipsecEnable": true,
+		"ipsecPsk":    "shared-key",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.GetDB().Model(inbound).Update("settings", string(settings)).Error; err != nil {
+		t.Fatal(err)
+	}
+	seedTraffic(t, inbound.Id, email, 0, 0, gb, 0)
+
+	router, err := NewServer().initRouter()
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "http://" + host + subPath + subID
+	raw := httptest.NewRecorder()
+	router.ServeHTTP(raw, httptest.NewRequest(http.MethodGet, url, nil))
+	if raw.Code != http.StatusOK || raw.Body.Len() != 0 ||
+		!strings.Contains(raw.Header().Get("Subscription-Userinfo"), fmt.Sprintf("total=%d", gb)) {
+		t.Fatalf("raw response: HTTP %d, %q, usage %q", raw.Code, raw.Body.String(), raw.Header().Get("Subscription-Userinfo"))
+	}
+
+	page := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, url, nil)
+	request.Header.Set("Accept", "text/html")
+	router.ServeHTTP(page, request)
+	if page.Code != http.StatusOK {
+		t.Fatalf("subscription page: HTTP %d", page.Code)
+	}
+	pageHTML := page.Body.String()
+	visibleValues := html.UnescapeString(pageHTML)
+	for _, value := range []string{"L2TP/IPsec", host, fmt.Sprintf(">%d<", port), email, "shared-key", password} {
+		if !strings.Contains(visibleValues, value) {
+			t.Errorf("subscription page missing %q", value)
+		}
+	}
+	for _, value := range []string{"trojan://", password, "disabled-client", "other-client"} {
+		if strings.Contains(pageHTML, value) {
+			t.Errorf("subscription page contains %q", value)
+		}
+	}
+
+	files, err := RenderSalesConfig(subID, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].Name != "connection-details.txt" {
+		t.Fatalf("want only the manual settings export, got %+v", files)
+	}
+	want := fmt.Sprintf("L2TP/IPsec (Manual VPN)\nHost = %s\nPort = %d\nUsername = %s\nPassword = %s\nPSK = shared-key\n", host, port, email, password)
+	if files[0].Content != want {
+		t.Errorf("manual settings export = %q, want %q", files[0].Content, want)
+	}
+}
 
 func TestOpenVPNSubscriptionHEAD(t *testing.T) {
 	newSubTestDB(t)
