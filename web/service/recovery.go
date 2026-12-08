@@ -53,18 +53,19 @@ type RecoveryInbound struct {
 }
 
 type RecoveryManifest struct {
-	Format     int               `json:"format"`
-	Version    string            `json:"version"`
-	OS         string            `json:"os"`
-	Arch       string            `json:"arch"`
-	Created    time.Time         `json:"created"`
-	Executable string            `json:"executable"`
-	Database   string            `json:"database"`
-	Unit       string            `json:"unit"`
-	Env        map[string]string `json:"environment"`
-	Domains    []string          `json:"domains"`
-	Inbounds   []RecoveryInbound `json:"inbounds"`
-	Files      []RecoveryFile    `json:"files"`
+	ActiveCertificates map[string]string `json:"activeCertificates,omitempty"`
+	Format             int               `json:"format"`
+	Version            string            `json:"version"`
+	OS                 string            `json:"os"`
+	Arch               string            `json:"arch"`
+	Created            time.Time         `json:"created"`
+	Executable         string            `json:"executable"`
+	Database           string            `json:"database"`
+	Unit               string            `json:"unit"`
+	Env                map[string]string `json:"environment"`
+	Domains            []string          `json:"domains"`
+	Inbounds           []RecoveryInbound `json:"inbounds"`
+	Files              []RecoveryFile    `json:"files"`
 }
 
 type RecoveryPart struct {
@@ -191,6 +192,18 @@ func (inv *recoveryInventory) add(source, destination string, required bool) err
 	return nil
 }
 
+// A managed store switches the active certificate and key together.
+func validRecoveryCertLink(path, target string) bool {
+	store := filepath.Dir(path)
+	parent := filepath.Dir(store)
+	managed := filepath.Base(store) == "managed" && filepath.Base(parent) == "cert"
+	profile := filepath.Base(parent) == "profiles" && filepath.Base(filepath.Dir(parent)) == "cert"
+	parts := strings.Split(target, "/")
+	return (managed || profile) && filepath.Base(path) == sslActiveLink &&
+		filepath.IsLocal(target) && filepath.Clean(target) == target &&
+		len(parts) == 3 && parts[0] == sslVersionsDir
+}
+
 func (inv *recoveryInventory) addTree(root string) error {
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -209,6 +222,35 @@ func (inv *recoveryInventory) addTree(root string) error {
 			target, err := os.Stat(path)
 			if err != nil {
 				return err
+			}
+			if target.IsDir() {
+				rel, err := os.Readlink(path)
+				if err != nil {
+					return err
+				}
+				if !validRecoveryCertLink(path, rel) {
+					return fmt.Errorf("unsupported recovery directory link: %q", path)
+				}
+				version := filepath.Join(filepath.Dir(path), rel)
+				resolved, err := filepath.EvalSymlinks(version)
+				if err != nil || resolved != version {
+					return fmt.Errorf("invalid certificate version: %q", version)
+				}
+				if inv.manifest.ActiveCertificates == nil {
+					inv.manifest.ActiveCertificates = map[string]string{}
+				}
+				inv.manifest.ActiveCertificates[path] = rel
+				for _, name := range []string{sslCertFileName, sslKeyFileName} {
+					src := filepath.Join(version, name)
+					if err := inv.add(src, src, true); err != nil {
+						return err
+					}
+					alias := filepath.Join(path, name)
+					if _, exists := inv.sources[alias]; exists {
+						inv.sources[alias] = src
+					}
+				}
+				return nil
 			}
 			if !target.Mode().IsRegular() {
 				return fmt.Errorf("unsupported recovery directory link: %q", path)
@@ -394,7 +436,7 @@ func recoveryInventoryFromSnapshot(snap, executable, databasePath string, includ
 		}
 	}
 	for _, root := range []string{filepath.Join(base, "cert"), config.GetBinFolderPath(),
-		DefaultSSLStoreRoot(), sslLegacyAcmeHome(), "/etc/stargate-ui-ikev2",
+		DefaultSSLStoreRoot(), SSLProfilesRoot(), sslLegacyAcmeHome(), "/etc/stargate-ui-ikev2",
 		"/etc/stargate-ui-sstp", "/etc/stargate-ui-mtproto", "/etc/stargate-ui",
 		"/usr/local/etc/stargate-ui"} {
 		if !filepath.IsAbs(root) {
@@ -706,18 +748,18 @@ func validateRecoveryInventory(manifest RecoveryManifest, extracted map[string]R
 		manifest.Version == "" || len(manifest.Files) != len(extracted) || manifest.Database == manifest.Executable {
 		return errors.New("incompatible recovery manifest")
 	}
-	seen := map[string]bool{}
+	seen := map[string]string{}
 	dbFound, exeFound := false, false
 	for _, file := range manifest.Files {
 		actual, present := extracted[file.Name]
-		if !present || seen[file.Path] || file.Size != actual.Size || file.SHA256 != actual.SHA256 || file.Mode > 0o777 {
+		if !present || seen[file.Path] != "" || file.Size != actual.Size || file.SHA256 != actual.SHA256 || file.Mode > 0o777 {
 			return errors.New("invalid file checksum, mode or path in recovery manifest")
 		}
 		if _, err := recoveryDestination(file.Path); err != nil {
 			return err
 		}
 		delete(extracted, file.Name)
-		seen[file.Path] = true
+		seen[file.Path] = file.SHA256
 		if file.Path == manifest.Database {
 			dbFound = true
 			if err := database.ValidateSQLiteDB(filepath.Join(staging, filepath.Base(file.Name))); err != nil {
@@ -726,6 +768,22 @@ func validateRecoveryInventory(manifest RecoveryManifest, extracted map[string]R
 		}
 		if file.Path == manifest.Executable && file.Mode&0o100 != 0 {
 			exeFound = true
+		}
+	}
+	for path, target := range manifest.ActiveCertificates {
+		if _, err := recoveryDestination(path); err != nil || !validRecoveryCertLink(path, target) || seen[path] != "" {
+			return errors.New("invalid active certificate link")
+		}
+		version := filepath.Join(filepath.Dir(path), target)
+		for _, name := range []string{sslCertFileName, sslKeyFileName} {
+			if seen[filepath.Join(version, name)] == "" {
+				return errors.New("missing active certificate files")
+			}
+		}
+		for _, name := range []string{sslCertFileName, sslKeyFileName} {
+			if hash := seen[filepath.Join(path, name)]; hash != "" && hash != seen[filepath.Join(version, name)] {
+				return errors.New("active certificate changed during backup")
+			}
 		}
 	}
 	if !dbFound || !exeFound {
@@ -834,6 +892,9 @@ func RestoreRecovery(input io.Reader, identity age.Identity, root string, apply 
 		}
 	}()
 	for _, file := range manifest.Files {
+		if _, alias := manifest.ActiveCertificates[filepath.Dir(file.Path)]; alias && (filepath.Base(file.Path) == sslCertFileName || filepath.Base(file.Path) == sslKeyFileName) {
+			continue
+		}
 		local, _ := recoveryDestination(file.Path)
 		if err := dest.MkdirAll(filepath.Dir(local), 0o700); err != nil {
 			return manifest, err
@@ -853,6 +914,13 @@ func RestoreRecovery(input io.Reader, identity age.Identity, root string, apply 
 		if err != nil {
 			return manifest, err
 		}
+	}
+	for path, target := range manifest.ActiveCertificates {
+		local, _ := recoveryDestination(path)
+		if err := dest.Symlink(target, local); err != nil {
+			return manifest, err
+		}
+		installed = append(installed, local)
 	}
 	committed = true
 	return manifest, nil

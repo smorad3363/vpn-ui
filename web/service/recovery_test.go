@@ -87,6 +87,24 @@ func TestPortableRecoveryRoundTripAndTamper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	profile := filepath.Join(tmp, "cert", "profiles", "127-0-0-1")
+	store, err := OpenSSLStore(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := store.StageFromFiles("panel", cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Activate(version); err != nil {
+		t.Fatal(err)
+	}
+	if err := inventory.add(store.ActiveCertPath(), store.ActiveCertPath(), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := inventory.addTree(profile); err != nil {
+		t.Fatal(err)
+	}
 	var output bytes.Buffer
 	if err := writeRecoveryZIP(&output, inventory); err != nil {
 		t.Fatal(err)
@@ -100,8 +118,15 @@ func TestPortableRecoveryRoundTripAndTamper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if manifest.Version == "" || len(manifest.Files) != 4+len(certFiles) {
+	if manifest.Version == "" || len(manifest.Files) != 7+len(certFiles) {
 		t.Fatalf("wrong recovery inventory: %+v", manifest)
+	}
+	recovered := &SSLStore{root: filepath.Join(dest, profile)}
+	if got, err := os.Readlink(filepath.Join(recovered.root, sslActiveLink)); err != nil || got != manifest.ActiveCertificates[filepath.Join(profile, sslActiveLink)] {
+		t.Fatalf("active certificate link: %q, %v", got, err)
+	}
+	if err := recovered.Activate(recovered.ActiveVersion()); err != nil {
+		t.Fatal(err)
 	}
 	for _, path := range []string{cert, key} {
 		original, err := os.ReadFile(path)
