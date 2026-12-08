@@ -71,7 +71,7 @@ if [[ "$*" == */SHA256SUMS* ]]; then
     fi
     exit 0
 fi
-if [[ "$*" == *releases/latest/download/* || "$*" == *releases/download/v1.10.0-rc.2/* ]] &&
+if [[ "$*" == *releases/latest/download/* || "$*" == *releases/download/*/stargate-ui-amd64* ]] &&
    [[ "$*" != *" -I"* && "$*" != *"-fsIL"* ]]; then
     while (( $# )); do
         if [[ "$1" == "-o" ]]; then cp "$TEST_NEW" "$2"; exit; fi
@@ -111,6 +111,7 @@ esac
             TEST_DB=str(self.db), TEST_STATE=str(self.state), TEST_TRACE=str(self.trace),
             REQUIRE_EXISTING="1", NO_COLOR="1")
         self.env.pop("VPNUI_DB_FOLDER", None)
+        self.env.pop("VPNUI_RELEASE", None)
 
     def deploy(self, fail=False, **variables):
         result = subprocess.run(["bash", str(self.script)],
@@ -128,6 +129,7 @@ esac
         self.assertEqual((snapshot / "database").read_bytes(), self.original_db)
         self.assertEqual((snapshot / "binary").read_bytes(), self.original_bin)
         self.assertEqual(self.state.read_text().strip(), "active")
+        self.assertIn("release: v1.10.0-rc.7", r.stdout)
 
     def test_failed_upgrade_restores_previous_database_and_binary(self):
         r = self.deploy(fail=True)
