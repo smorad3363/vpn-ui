@@ -3,7 +3,7 @@ on:
   push:
     branches:
       - codex/vpn-ui-1.10.0
-      - release/v1.10.0-rc.4
+      - release/v1.10.0-rc.5
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
       - name: Compile the panel with the production build script
         run: |
           ./build.sh --quick --skip-bundle --arch amd64
-          test "$(build/out/stargate-ui-amd64 -v)" = 1.10.0-rc.4
+          test "$(build/out/stargate-ui-amd64 -v)" = 1.10.0-rc.5
       - name: Build full panel
         run: |
           set -euo pipefail
@@ -79,7 +79,7 @@ jobs:
           path: build/out/stargate-ui-amd64
           if-no-files-found: error
   candidate:
-    if: github.ref == 'refs/heads/release/v1.10.0-rc.4' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/release/v1.10.0-rc.5' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -96,18 +96,19 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
-          test "$VERSION" = "v1.10.0-rc.4"
+          test "$VERSION" = "v1.10.0-rc.5"
           test -s build/out/stargate-ui-amd64
           (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
           notes="$RUNNER_TEMP/release-notes.md"
           cat >"$notes" <<'NOTES'
+          - Optional custom Telegram backup filename prefix; blank retains the server hostname. Existing public API contracts remain unchanged.
           - Portable compressed backups preserve client identities and certificates without bundling the panel executable. Restore onto an installed panel with recovery restore --installed --bundle FILE.
           - Group large Telegram backups by host and Tehran time. Expire delivered copies after a day and include current and archived logs in every backup. Log retention is independently configurable (default: keep indefinitely).
 
           ### Install or upgrade on Linux amd64
 
           ```bash
-          curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.4/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.4 bash
+          curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.5/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.5 bash
           ```
           NOTES
           printf '\nBuilt from %s. Live reconnection and the private bot were not exercised by CI.\n' "$GITHUB_SHA" >>"$notes"

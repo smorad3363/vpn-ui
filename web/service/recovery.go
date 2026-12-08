@@ -103,9 +103,10 @@ type RecoveryDelivery struct {
 }
 
 type RecoveryPreferences struct {
-	LogDays  int   `json:"logDays" form:"logDays"`
-	Minutes  int   `json:"minutes" form:"minutes"`
-	LimitMiB int64 `json:"limitMiB" form:"limitMiB"`
+	BackupName *string `json:"backupName,omitempty" form:"backupName"`
+	LogDays    int     `json:"logDays" form:"logDays"`
+	Minutes    int     `json:"minutes" form:"minutes"`
+	LimitMiB   int64   `json:"limitMiB" form:"limitMiB"`
 }
 
 var recoveryMu sync.Mutex
@@ -149,12 +150,41 @@ func SaveRecoverySettings(preferences RecoveryPreferences) error {
 	if err := preferences.validate(); err != nil {
 		return err
 	}
+	// Older backup settings clients omit the optional name; preserve it on save.
+	if preferences.BackupName == nil {
+		previous, err := RecoverySettings()
+		if err != nil {
+			return err
+		}
+		preferences.BackupName = previous.BackupName
+	}
+	if preferences.BackupName != nil {
+		name := normalizeRecoveryBackupName(*preferences.BackupName)
+		preferences.BackupName = nil
+		if name != "" {
+			preferences.BackupName = &name
+		}
+	}
 	data, err := json.Marshal(preferences)
 	if err != nil {
 		return err
 	}
 	var settings SettingService
 	return settings.setString(zipRecoveryPreferencesKey, string(data))
+}
+
+// normalizeRecoveryBackupName accepts a portable filename prefix only.
+func normalizeRecoveryBackupName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			return r
+		}
+		return '-'
+	}, strings.TrimSpace(name))
+	if len(name) > 40 {
+		name = name[:40]
+	}
+	return strings.Trim(name, "-_")
 }
 
 func snapshotRecoveryDB(path string) error {
@@ -662,6 +692,11 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient *age.X25519Rec
 		}, host)
 		if len(host) > 40 {
 			host = host[:40]
+		}
+		if settings.BackupName != nil {
+			if name := normalizeRecoveryBackupName(*settings.BackupName); name != "" {
+				host = name
+			}
 		}
 		status.DisplayName = host + "_" + status.Created.In(time.FixedZone("Tehran", 12600)).Format("20060102-150405") + "_" + id[len(id)-8:]
 	}

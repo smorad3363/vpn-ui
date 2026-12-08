@@ -468,3 +468,43 @@ func clearQueuedRecovery(t *testing.T) {
 		}
 	})
 }
+
+func TestRecoveryCustomBackupName(t *testing.T) {
+	newAdminDB(t)
+	for _, tc := range []struct{ input, want string }{
+		{"", ""},
+		{"   ", ""},
+		{"Germany-1", "Germany-1"},
+		{"  My Panel_2  ", "My-Panel_2"},
+		{"../../", ""},
+		{"پنل", ""},
+		{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	} {
+		if got := normalizeRecoveryBackupName(tc.input); got != tc.want {
+			t.Errorf("normalizeRecoveryBackupName(%q) = %q; want %q", tc.input, got, tc.want)
+		}
+	}
+	name := "Germany-1"
+	prefs := RecoveryPreferences{BackupName: &name, Minutes: 60, LimitMiB: 512}
+	if err := SaveRecoverySettings(prefs); err != nil {
+		t.Fatal(err)
+	}
+	prefs.BackupName = nil // Existing clients do not send the new field.
+	prefs.Minutes = 120
+	if err := SaveRecoverySettings(prefs); err != nil {
+		t.Fatal(err)
+	}
+	got, err := RecoverySettings()
+	if err != nil || got.BackupName == nil || *got.BackupName != name || got.Minutes != 120 {
+		t.Fatalf("name not preserved: %+v, %v", got, err)
+	}
+	empty := ""
+	prefs.BackupName = &empty
+	if err := SaveRecoverySettings(prefs); err != nil {
+		t.Fatal(err)
+	}
+	got, err = RecoverySettings()
+	if err != nil || got.BackupName != nil {
+		t.Fatalf("default name not restored: %+v, %v", got, err)
+	}
+}

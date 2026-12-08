@@ -23,6 +23,14 @@
                 <a-input type="text" v-model="allSetting.tgBotChatId"></a-input>
             </template>
         </a-setting-list-item>
+        <a-setting-list-item v-if="recovery.settings" paddings="small">
+            <template #title>Backup Name</template>
+            <template #description>Optional. Leave empty to use the server hostname. Use Latin letters, numbers, hyphens or underscores.</template>
+            <template #control>
+                <a-input v-model="recovery.settings.backupName" :max-length="40" placeholder="Default (hostname)"></a-input>
+                <a-button type="primary" size="small" :disabled="recovery.busy" @click="saveRecoverySettings">{{ i18n "save" }}</a-button>
+            </template>
+        </a-setting-list-item>
         {{ end }}
         <a-setting-list-item paddings="small">
             <template #title>{{ i18n "pages.settings.telegramBotLanguage"}}</template>
