@@ -3,7 +3,7 @@ on:
   push:
     branches:
       - codex/vpn-ui-1.10.0
-      - release/v1.10.0-rc.3
+      - release/v1.10.0-rc.4
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
       - name: Compile the panel with the production build script
         run: |
           ./build.sh --quick --skip-bundle --arch amd64
-          test "$(build/out/stargate-ui-amd64 -v)" = 1.10.0-rc.3
+          test "$(build/out/stargate-ui-amd64 -v)" = 1.10.0-rc.4
       - name: Build full panel
         run: |
           set -euo pipefail
@@ -70,6 +70,8 @@ jobs:
           name: go-test-results
           path: ${{ runner.temp }}/go-tests.json
           if-no-files-found: ignore
+      - name: Reconnect an original OpenVPN profile after restoring an older backup
+        run: bash test_unit/recovery_migration.sh
       - name: Upload validated binary
         uses: actions/upload-artifact@v4
         with:
@@ -77,7 +79,7 @@ jobs:
           path: build/out/stargate-ui-amd64
           if-no-files-found: error
   candidate:
-    if: github.ref == 'refs/heads/release/v1.10.0-rc.3' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/release/v1.10.0-rc.4' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -94,21 +96,18 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
-          test "$VERSION" = "v1.10.0-rc.3"
+          test "$VERSION" = "v1.10.0-rc.4"
           test -s build/out/stargate-ui-amd64
           (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
           notes="$RUNNER_TEMP/release-notes.md"
           cat >"$notes" <<'NOTES'
-          - Back up and restore active panel certificate profiles on new and existing installations.
-          - Full unencrypted ZIP backups in Panel settings → Telegram Bot, with a first backup after setup and an interval in minutes.
-          - Preserve OpenVPN certificates, private keys and account credentials in recovery archives. Prepare the OpenVPN and L2TP runtime files from the bundle if they are missing.
-          - Show the username before the password when creating VPN accounts. Download an OpenVPN profile with that account's credentials from the Clients page.
-          - The legacy HTTP compatibility checks compare against v1.10.0-rc.1.
+          - Portable compressed backups preserve client identities and certificates without bundling the panel executable. Restore onto an installed panel with recovery restore --installed --bundle FILE.
+          - Group large Telegram backups by host and Tehran time. Expire delivered copies after a day and include sealed request logs when enabled.
 
           ### Install or upgrade on Linux amd64
 
           ```bash
-          curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.3/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.3 bash
+          curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.4/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.4 bash
           ```
           NOTES
           printf '\nBuilt from %s. Live reconnection and the private bot were not exercised by CI.\n' "$GITHUB_SHA" >>"$notes"

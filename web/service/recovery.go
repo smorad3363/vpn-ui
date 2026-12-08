@@ -24,12 +24,15 @@ import (
 
 	"filippo.io/age"
 	"github.com/google/uuid"
+	"github.com/mhsanaei/3x-ui/v2/backend"
 	"github.com/mhsanaei/3x-ui/v2/config"
+	"github.com/mhsanaei/3x-ui/v2/corebundle"
 	"github.com/mhsanaei/3x-ui/v2/database"
+	"github.com/mhsanaei/3x-ui/v2/logger"
 )
 
 const recoveryFormat = 1
-const recoveryPartSize = 18 << 20
+const recoveryPartSize = 45 << 20
 const recoveryFileLimit = 20000
 const recoveryRestoreLimit = 32 << 30
 const recoveryManifestLimit = 16 << 20
@@ -76,6 +79,8 @@ type RecoveryPart struct {
 }
 
 type RecoveryStatus struct {
+	DisplayName  string                     `json:"displayName,omitempty"`
+	LogArchives  []string                   `json:"logArchives,omitempty"`
 	Id           string                     `json:"id"`
 	Created      time.Time                  `json:"created"`
 	Delivered    time.Time                  `json:"delivered"`
@@ -569,6 +574,9 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient *age.X25519Rec
 	}
 	for i := len(existing) - 1; i > 0 && (i > 2 || budget <= needed); i-- {
 		bundle := existing[i]
+		if bundle.Delivered.IsZero() {
+			continue
+		}
 		path, err := recoveryBundleFile(bundle)
 		if err != nil {
 			return RecoveryStatus{}, err
@@ -607,6 +615,42 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient *age.X25519Rec
 	}
 	id := "recovery-" + time.Now().UTC().Format("20060102T150405Z") + "-" + uuid.NewString()[:8]
 	status := RecoveryStatus{Id: id, Created: inv.manifest.Created, ZIP: recipient == nil}
+	if recipient == nil {
+		inv.manifest.Format = 2
+		approved, err := loadZIPTelegramSettings()
+		if err != nil {
+			return status, err
+		}
+		if approved.RequestLogs {
+			archives, err := logger.RequestArchives()
+			if err != nil {
+				return status, err
+			}
+			for _, path := range archives {
+				if strings.HasSuffix(path, ".sent.zip") {
+					continue
+				}
+				if err := inv.add(path, path, true); err != nil {
+					return status, err
+				}
+				status.LogArchives = append(status.LogArchives, path)
+			}
+		}
+		if err := inv.omitInstalledFiles(); err != nil {
+			return status, err
+		}
+		host, _ := os.Hostname()
+		host = strings.Map(func(r rune) rune {
+			if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' {
+				return r
+			}
+			return '-'
+		}, host)
+		if len(host) > 40 {
+			host = host[:40]
+		}
+		status.DisplayName = host + "_" + status.Created.In(time.FixedZone("Tehran", 12600)).Format("20060102-150405") + "_" + id[len(id)-8:]
+	}
 	if recipient != nil {
 		status.Recipient = recipient.String()
 	}
@@ -744,7 +788,7 @@ func extractRecoveryFile(staging, name string, input io.Reader) (RecoveryFile, e
 }
 
 func validateRecoveryInventory(manifest RecoveryManifest, extracted map[string]RecoveryFile, staging string) error {
-	if manifest.Format != recoveryFormat || manifest.Arch != runtime.GOARCH || manifest.OS != runtime.GOOS ||
+	if (manifest.Format != recoveryFormat && manifest.Format != 2) || manifest.Arch != runtime.GOARCH || manifest.OS != runtime.GOOS ||
 		manifest.Version == "" || len(manifest.Files) != len(extracted) || manifest.Database == manifest.Executable {
 		return errors.New("incompatible recovery manifest")
 	}
@@ -786,7 +830,7 @@ func validateRecoveryInventory(manifest RecoveryManifest, extracted map[string]R
 			}
 		}
 	}
-	if !dbFound || !exeFound {
+	if !dbFound || (manifest.Format == 1 && !exeFound) || (manifest.Format == 2 && seen[manifest.Executable] != "") {
 		return errors.New("recovery bundle lacks the original executable or database")
 	}
 	return nil
@@ -851,6 +895,15 @@ func (r *recoveryInput) Close() error {
 }
 
 func RestoreRecovery(input io.Reader, identity age.Identity, root string, apply bool) (RecoveryManifest, error) {
+	return restoreRecovery(input, identity, root, apply, false)
+}
+
+// RestoreInstalledRecovery verifies the archive before stopping the installed service.
+func RestoreInstalledRecovery(input io.Reader, identity age.Identity) (RecoveryManifest, error) {
+	return restoreRecovery(input, identity, "/", true, true)
+}
+
+func restoreRecovery(input io.Reader, identity age.Identity, root string, apply, replace bool) (RecoveryManifest, error) {
 	staging, err := os.MkdirTemp("", "recovery-verify-")
 	if err != nil {
 		return RecoveryManifest{}, err
@@ -876,8 +929,19 @@ func RestoreRecovery(input io.Reader, identity age.Identity, root string, apply 
 		return manifest, err
 	}
 	defer dest.Close()
+	var txn *installedRecovery
+	if replace {
+		txn, err = prepareInstalledRecovery(&manifest, dest)
+		if err != nil {
+			return manifest, err
+		}
+		defer txn.finish()
+	}
 	for _, file := range manifest.Files {
 		local, _ := recoveryDestination(file.Path)
+		if replace {
+			continue
+		}
 		if _, err := dest.Lstat(local); !errors.Is(err, os.ErrNotExist) {
 			return manifest, fmt.Errorf("restore destination already exists or is inaccessible: %s", file.Path)
 		}
@@ -922,6 +986,18 @@ func RestoreRecovery(input io.Reader, identity age.Identity, root string, apply 
 		}
 		installed = append(installed, local)
 	}
+	if replace {
+		if err := StartRestoredHost(manifest); err != nil {
+			if stopErr := txn.stop(); stopErr != nil {
+				return manifest, errors.Join(err, stopErr)
+			}
+			for _, p := range []string{manifest.Database + "-wal", manifest.Database + "-shm"} {
+				_ = os.Remove(p)
+			}
+			return manifest, err
+		}
+		txn.success = true
+	}
 	committed = true
 	return manifest, nil
 }
@@ -947,6 +1023,9 @@ func (s RecoveryStatus) archiveName() string {
 }
 
 func (s RecoveryStatus) partName(index int) string {
+	if s.DisplayName != "" {
+		return fmt.Sprintf("%03d_%s.zip.%03d", index+1, s.DisplayName, index+1)
+	}
 	name := s.Id
 	if s.ZIP {
 		name = s.archiveName()
@@ -987,4 +1066,52 @@ func RecoveryGenerateKeys() (public, private string, err error) {
 		return "", "", err
 	}
 	return identity.Recipient().String(), identity.String(), nil
+}
+
+// Keep custom binaries, data sets and protocol state. Only omit installable originals.
+func (inv *recoveryInventory) omitInstalledFiles() error {
+	bin := config.GetBinFolderPath()
+	if !filepath.IsAbs(bin) {
+		bin = filepath.Join(filepath.Dir(inv.manifest.Executable), bin)
+	}
+	kept := inv.manifest.Files[:0]
+	for _, f := range inv.manifest.Files {
+		if f.Path == inv.manifest.Executable {
+			continue
+		}
+		if filepath.Dir(f.Path) == bin {
+			name := filepath.Base(f.Path)
+			orig, err := backend.RecoveryAsset(name)
+			if err != nil {
+				orig, err = corebundle.RecoveryAsset(name)
+			}
+			if err == nil {
+				h := sha256.New()
+				n, err := io.Copy(h, orig)
+				orig.Close()
+				if err != nil {
+					return err
+				}
+				if n == f.Size {
+					local, err := os.Open(inv.sources[f.Path])
+					if err != nil {
+						return err
+					}
+					other := sha256.New()
+					_, err = io.Copy(other, local)
+					local.Close()
+					if err != nil {
+						return err
+					}
+					if string(h.Sum(nil)) == string(other.Sum(nil)) {
+						continue
+					}
+				}
+			}
+		}
+		f.Name = fmt.Sprintf("files/%06d", len(kept)+1)
+		kept = append(kept, f)
+	}
+	inv.manifest.Files = kept
+	return nil
 }

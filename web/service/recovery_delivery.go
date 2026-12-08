@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -27,7 +28,8 @@ import (
 
 type recoveryNamedReader struct {
 	io.Reader
-	name string
+	name    string
+	caption string
 }
 
 func (r recoveryNamedReader) Name() string { return r.name }
@@ -112,9 +114,9 @@ func privateRecoverySender(parent context.Context, client *telego.Bot, chatID in
 		return nil, errors.New("open a private chat with the Telegram bot and check the admin chat ID")
 	}
 	return func(reader recoveryNamedReader) error {
-		ctx, cancel := context.WithTimeout(parent, 90*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 		defer cancel()
-		if _, err := client.SendDocument(ctx, tu.Document(tu.ID(chatID), tu.File(reader))); err != nil {
+		if _, err := client.SendDocument(ctx, tu.Document(tu.ID(chatID), tu.File(reader)).WithCaption(reader.caption)); err != nil {
 			return errors.New("Telegram backup upload is pending")
 		}
 		return nil
@@ -122,6 +124,10 @@ func privateRecoverySender(parent context.Context, client *telego.Bot, chatID in
 }
 
 func deliverRecovery(status *RecoveryStatus, chat int64, send recoverySend) error {
+	return deliverRecoveryGrouped(status, chat, send, nil)
+}
+
+func deliverRecoveryGrouped(status *RecoveryStatus, chat int64, send recoverySend, group func([]recoveryNamedReader) error) error {
 	file, err := recoveryBundleFile(*status)
 	if err != nil {
 		return err
@@ -143,6 +149,7 @@ func deliverRecovery(status *RecoveryStatus, chat int64, send recoverySend) erro
 		return errors.New("invalid backup upload state")
 	}
 	single := len(status.Parts) == 1
+	var batch []recoveryNamedReader
 	var offset int64
 	for i, part := range status.Parts {
 		start := offset
@@ -159,9 +166,24 @@ func deliverRecovery(status *RecoveryStatus, chat int64, send recoverySend) erro
 		if single {
 			name = status.archiveName()
 		}
-		if err := send(recoveryNamedReader{Reader: io.NewSectionReader(f, start, part.Size), name: name}); err != nil {
+		caption := ""
+		if single && status.DisplayName != "" {
+			name = status.DisplayName + ".zip"
+			caption = "✅ بکاپ کامل | " + status.DisplayName
+		}
+		reader := recoveryNamedReader{Reader: io.NewSectionReader(f, start, part.Size), name: name, caption: caption}
+		batch = append(batch, reader)
+		if group != nil && !single && len(batch) < 5 && i+1 < len(status.Parts) {
+			continue
+		}
+		if group != nil && len(batch) > 1 {
+			if err := group(batch); err != nil {
+				return err
+			}
+		} else if err := send(reader); err != nil {
 			return err
 		}
+		batch = nil
 		progress.PartsSent = i + 1
 		if single {
 			progress.Delivered = time.Now().UTC()
@@ -176,11 +198,16 @@ func deliverRecovery(status *RecoveryStatus, chat int64, send recoverySend) erro
 	}
 	manifest := *status
 	manifest.Deliveries = nil
+	manifest.LogArchives = nil
 	data, err := json.Marshal(manifest)
 	if err != nil {
 		return err
 	}
-	if err := send(recoveryNamedReader{Reader: bytes.NewReader(data), name: status.Id + ".parts.json"}); err != nil {
+	name := status.Id
+	if status.DisplayName != "" {
+		name = status.DisplayName
+	}
+	if err := send(recoveryNamedReader{Reader: bytes.NewReader(data), name: name + ".parts.json", caption: fmt.Sprintf("✅ ارسال هر %d قسمت کامل شد. این فایل را کنار قسمت‌ها نگه دارید.", len(status.Parts))}); err != nil {
 		return err
 	}
 	progress.Delivered = time.Now().UTC()
@@ -252,6 +279,11 @@ func updateRecoveryDelivered(status *RecoveryStatus, chats []int64) error {
 	if err != nil {
 		return err
 	}
+	for _, p := range status.LogArchives {
+		if err := logger.MarkRequestArchiveSent(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	status.Delivered = time.Now().UTC()
 	return writeRecoveryStatus(dir, *status)
 }
@@ -286,6 +318,20 @@ func runPortableRecovery(ctx context.Context, create bool) {
 		_ = SetOperationalAlert("backup/local", 4, "Backup inventory could not be read")
 		return
 	}
+	if err := logger.MaintainRecoveryLogs(telegram.sendLogs); err != nil {
+		_ = SetOperationalAlert("logs/space", 3, err.Error())
+	}
+	var retained []RecoveryStatus
+	for _, bundle := range bundles {
+		if bundle.ZIP && !bundle.Delivered.IsZero() && time.Since(bundle.Delivered) >= 24*time.Hour {
+			path, e := recoveryDirectory(bundle.Id)
+			if e == nil && os.RemoveAll(path) == nil {
+				continue
+			}
+		}
+		retained = append(retained, bundle)
+	}
+	bundles = retained
 	bundles = slices.DeleteFunc(bundles, func(bundle RecoveryStatus) bool { return !bundle.ZIP })
 	if create || (configured && recoveryDue(bundles, settings.Minutes, time.Now())) {
 		if _, err := CreateRecoveryBundle(settings); err != nil {
@@ -330,7 +376,7 @@ func sendRecoveryAndLogs(ctx context.Context, telegram recoveryTelegramConfig, c
 			}
 		}
 	}
-	if len(pending) == 0 && !telegram.sendLogs {
+	if len(pending) == 0 {
 		_ = SetOperationalAlert("logs/telegram", 0, "")
 		return
 	}
@@ -339,34 +385,33 @@ func sendRecoveryAndLogs(ctx context.Context, telegram recoveryTelegramConfig, c
 		uploadErr = errors.New("the Telegram bot could not be initialized")
 		return
 	}
-	var logSender recoverySend
-	for _, chat := range chats {
-		if !slices.Contains(pending, chat) && (!telegram.sendLogs || logSender != nil) {
-			continue
-		}
+	for _, chat := range pending {
 		send, err := privateRecoverySender(ctx, client, chat)
 		if err != nil {
 			uploadErr = err
 			continue
 		}
-		if logSender == nil {
-			logSender = send
-		}
 		for i := range bundles {
-			if pendingRecovery(bundles[i], chat, i == 0) {
-				if err := deliverRecovery(&bundles[i], chat, send); err != nil {
-					uploadErr = err
-					break
+			if !pendingRecovery(bundles[i], chat, i == 0) {
+				continue
+			}
+			group := func(readers []recoveryNamedReader) error {
+				media := make([]telego.InputMedia, 0, len(readers))
+				for _, r := range readers {
+					media = append(media, tu.MediaDocument(tu.File(r)))
 				}
+				upload, cancel := context.WithTimeout(ctx, 10*time.Minute)
+				defer cancel()
+				_, err := client.SendMediaGroup(upload, &telego.SendMediaGroupParams{ChatID: tu.ID(chat), Media: media})
+				if err != nil {
+					return errors.New("Telegram backup group upload is pending")
+				}
+				return nil
+			}
+			if err := deliverRecoveryGrouped(&bundles[i], chat, send, group); err != nil {
+				uploadErr = err
+				break
 			}
 		}
-	}
-	if logger.DroppedRequestArchives() != 0 {
-		_ = SetOperationalAlert("logs/space", 3, "The log disk budget has been reached")
-	}
-	if telegram.sendLogs && (logSender == nil || deliverRequestArchives(logSender) != nil) {
-		_ = SetOperationalAlert("logs/telegram", 2, "Request archive upload is pending")
-	} else {
-		_ = SetOperationalAlert("logs/telegram", 0, "")
 	}
 }

@@ -24,6 +24,7 @@ package corebundle
 
 import (
 	"embed"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -187,4 +188,12 @@ func writeAtomically(dest string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return nil
+}
+
+// RecoveryAsset opens the bundled original so recovery can retain modified local files.
+func RecoveryAsset(name string) (io.ReadCloser, error) {
+	if name == XrayBinaryName() {
+		return bundleFS.Open(archXrayPath())
+	}
+	return bundleFS.Open("core/" + name)
 }

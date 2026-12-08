@@ -28,6 +28,7 @@ func recoveryCLI(args []string) error {
 		path := flags.String("bundle", "", "backup ZIP, .parts.json manifest or older .age bundle")
 		key := flags.String("identity", "", "private key for an older encrypted backup")
 		root := flags.String("root", "/", "destination filesystem root")
+		installed := flags.Bool("installed", false, "restore onto this installed panel and start its service")
 		apply := flags.Bool("apply", false, "restore verified files to a clean destination")
 		start := flags.Bool("start", false, "prepare the blank host and start the restored service")
 		if err := flags.Parse(args[1:]); err != nil {
@@ -52,7 +53,16 @@ func recoveryCLI(args []string) error {
 			return err
 		}
 		defer input.Close()
-		manifest, err := service.RestoreRecovery(input, identity, *root, *apply)
+		var manifest service.RecoveryManifest
+		if *installed {
+			if *apply || *start || *root != "/" || os.Geteuid() != 0 {
+				return errors.New("--installed requires root and must be used on its own with --bundle")
+			}
+			initLogger()
+			manifest, err = service.RestoreInstalledRecovery(input, identity)
+		} else {
+			manifest, err = service.RestoreRecovery(input, identity, *root, *apply)
+		}
 		if err != nil {
 			return err
 		}

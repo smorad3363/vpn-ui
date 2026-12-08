@@ -18,7 +18,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/config"
 )
 
-const retention = 14 * 24 * time.Hour
+const retention = 24 * time.Hour
 
 // The active files and their sealed archives share a single configured budget.
 func logBudget() int64 {
@@ -38,6 +38,7 @@ type rotatingLog struct {
 	nextPrune  time.Time
 	nextRotate time.Time
 	dropped    atomic.Int64
+	preserve   atomic.Bool
 }
 
 func (l *rotatingLog) chunkLimit() int64 {
@@ -187,8 +188,11 @@ func (l *rotatingLog) prune(headroom int64) error {
 		if err != nil {
 			return err
 		}
+		if l.name == "requests.jsonl" && !strings.HasSuffix(path, ".sent.zip") && l.preserve.Load() {
+			continue
+		}
 		if total <= l.budget && time.Since(stat.ModTime()) < retention {
-			break
+			continue
 		}
 		if err := os.Remove(path); err != nil {
 			return err
@@ -307,4 +311,30 @@ func MarkRequestArchiveSent(path string) error {
 		return errors.New("invalid request archive path")
 	}
 	return os.Rename(path, strings.TrimSuffix(path, ".zip")+".sent.zip")
+}
+
+// MaintainRecoveryLogs also seals a quiet log at the day boundary.
+func MaintainRecoveryLogs(archiveRequests bool) error {
+	request := apiLog()
+	request.preserve.Store(archiveRequests)
+	for _, l := range []*rotatingLog{request, logFile} {
+		if l == nil {
+			continue
+		}
+		l.mu.Lock()
+		var err error
+		if l.file == nil {
+			err = l.open()
+		} else if l.size > 0 && time.Now().After(l.nextRotate) {
+			err = l.rotate()
+		}
+		if err == nil {
+			err = l.prune(0)
+		}
+		l.mu.Unlock()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

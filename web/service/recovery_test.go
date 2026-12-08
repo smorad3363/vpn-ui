@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -178,6 +179,27 @@ func TestPortableRecoveryRoundTripAndTamper(t *testing.T) {
 		if _, err := RestoreRecovery(bytes.NewReader(corrupted), nil, t.TempDir(), false); err == nil {
 			t.Fatal("damaged archive passed verification")
 		}
+	}
+	compact := inventory
+	compact.manifest.Files = slices.Clone(inventory.manifest.Files)
+	compact.manifest.Format = 2
+	compact.manifest.Version = "older-panel-fixture"
+	if err := compact.omitInstalledFiles(); err != nil {
+		t.Fatal(err)
+	}
+	var portable bytes.Buffer
+	if err := writeRecoveryZIP(&portable, compact); err != nil {
+		t.Fatal(err)
+	}
+	lightRoot := t.TempDir()
+	if _, err := RestoreRecovery(&portable, nil, lightRoot, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(lightRoot, exe)); !os.IsNotExist(err) {
+		t.Fatal("portable archive installed a panel executable")
+	}
+	if _, err := os.Stat(filepath.Join(lightRoot, profile, sslActiveLink, sslKeyFileName)); err != nil {
+		t.Fatal(err)
 	}
 	identity, err := age.GenerateX25519Identity()
 	if err != nil {

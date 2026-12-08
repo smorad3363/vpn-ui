@@ -2,6 +2,7 @@ package service
 
 import (
 	"archive/zip"
+	"compress/flate"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 
 func writeRecoveryZIP(output io.Writer, inv recoveryInventory) error {
 	archive := zip.NewWriter(output)
+	archive.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestCompression) })
 	for i := range inv.manifest.Files {
 		entry := &inv.manifest.Files[i]
 		member, err := archive.Create(entry.Name)
@@ -69,7 +71,7 @@ func readRecoveryZIP(input io.Reader, staging string) (RecoveryManifest, error) 
 	if err != nil {
 		return manifest, err
 	}
-	if len(archive.File) < 3 || len(archive.File) > recoveryFileLimit+1 {
+	if len(archive.File) < 2 || len(archive.File) > recoveryFileLimit+1 {
 		return manifest, errors.New("invalid backup archive entry count")
 	}
 

@@ -1,0 +1,59 @@
+package service
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mhsanaei/3x-ui/v2/database"
+	"github.com/mhsanaei/3x-ui/v2/database/model"
+)
+
+// Compiled against the previous release, never against the reader under test.
+func TestExportPreviousRelease(t *testing.T) {
+	dir := os.Getenv("MIGRATION_FIXTURE")
+	newAdminDB(t)
+	vpn := &OpenVpnService{}
+	ca, caKey, cert, key, tc, err := vpn.GenerateSelfSignedCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clients := []openvpnClient{{ID: "migration", Email: "migration-client", Password: "fixture-only", Enable: true}}
+	settings, err := json.Marshal(openvpnSettings{CaCert: ca, CaKey: caKey, ServerCert: cert, ServerKey: key, TlsCrypt: tc, Clients: clients})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := model.Inbound{Enable: true, Protocol: model.OPENVPN, Port: 21471, Listen: "127.0.0.1", Tag: "migration-openvpn", Settings: string(settings), StreamSettings: "{}"}
+	if err = database.GetDB().Create(&in).Error; err != nil {
+		t.Fatal(err)
+	}
+	profile, err := vpn.GenerateClientConfig(&in, "udp", "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile = strings.Replace(profile, "\nauth-user-pass\n", "\n<auth-user-pass>\nmigration\nfixture-only\n</auth-user-pass>\n", 1)
+	if err = os.WriteFile(filepath.Join(dir, "original.ovpn"), []byte(profile), 0600); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(dir, "snapshot.db")
+	if err = snapshotRecoveryDB(snap); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := recoveryInventoryFromSnapshot(snap, "/opt/stargate-ui/stargate-ui-amd64", "/opt/stargate-ui/stargate-ui.db", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv.manifest.Unit = "stargate-ui"
+	output, err := os.Create(filepath.Join(dir, "previous.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writeRecoveryZIP(output, inv); err != nil {
+		t.Fatal(err)
+	}
+	if err = output.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
