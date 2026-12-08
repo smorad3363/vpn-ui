@@ -14,6 +14,7 @@ const zipTelegramSettingsKey = "telegramZIPBackupDelivery"
 
 type TelegramBackupNotifications struct {
 	Report          bool `json:"report" form:"report"`
+	TechnicalLogs   bool `json:"technicalLogs" form:"technicalLogs"`
 	RequestLogs     bool `json:"requestLogs" form:"requestLogs"`
 	ExpiryReminders bool `json:"expiryReminders" form:"expiryReminders"`
 }

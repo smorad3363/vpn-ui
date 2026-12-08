@@ -662,6 +662,7 @@
 "tgRecoveryQueued" = "درخواست بکاپ ثبت شد. برای دیدن وضعیت ارسال، فهرست را به‌روز کنید."
 "tgRecoveryPending" = "در انتظار ارسال به تلگرام"
 "tgBotReport" = "گزارش‌های دوره‌ای"
+"tgBotTechnicalLogs" = "قرار دادن گزارش‌های فنی پنل در بکاپ"
 "tgBotRequestLogs" = "ارسال آرشیو لاگ‌های API"
 "tgExpiryReminders" = "یادآوری انقضای حساب‌ها"
 "tgNotifyLogin" = "اعلان ورود"

@@ -83,6 +83,13 @@ func prepareInstalledRecovery(m *RecoveryManifest, dest *os.Root) (*installedRec
 	if name == "" || strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") != "" || strings.HasPrefix(name, "-") {
 		return nil, errors.New("invalid restored service name")
 	}
+	for _, in := range m.Inbounds {
+		switch in.Protocol {
+		case "vmess", "vless", "tunnel", "dokodemo-door", "http", "trojan", "shadowsocks", "mixed", "socks", "wireguard", "l2tp", "pptp", "openvpn", "openconnect", "sstp", "ikev2", "wg-c", "awg", "gre", "mtproto", "ssh", "anytls", "tuic", "naive", "hysteria", "hysteria2":
+		default:
+			return nil, fmt.Errorf("installed panel does not recognize protocol %q", in.Protocol)
+		}
+	}
 	unit := name + ".service"
 	result, err := exec.Command("systemctl", "show", unit, "-p", "ExecStart", "--value").Output()
 	if err != nil || !strings.Contains(string(result), "path="+exe+" ") {

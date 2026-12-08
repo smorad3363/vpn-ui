@@ -188,7 +188,7 @@ func (l *rotatingLog) prune(headroom int64) error {
 		if err != nil {
 			return err
 		}
-		if l.name == "requests.jsonl" && !strings.HasSuffix(path, ".sent.zip") && l.preserve.Load() {
+		if !strings.HasSuffix(path, ".sent.zip") && l.preserve.Load() {
 			continue
 		}
 		if total <= l.budget && time.Since(stat.ModTime()) < retention {
@@ -302,8 +302,34 @@ func RequestArchives() ([]string, error) {
 	return filepath.Glob(l.path() + ".*.zip")
 }
 
-func MarkRequestArchiveSent(path string) error {
-	l := apiLog()
+func BackupLogArchives(requests, technical bool) ([]string, error) {
+	var paths []string
+	for _, item := range []struct {
+		enabled bool
+		l       *rotatingLog
+	}{{requests, apiLog()}, {technical, logFile}} {
+		if !item.enabled || item.l == nil {
+			continue
+		}
+		item.l.mu.Lock()
+		entries, err := filepath.Glob(item.l.path() + ".*.zip")
+		item.l.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, entries...)
+	}
+	return paths, nil
+}
+
+func MarkBackupLogSent(path string) error {
+	if logFile != nil && strings.HasPrefix(path, logFile.path()+".") {
+		return markLogSent(logFile, path)
+	}
+	return MarkRequestArchiveSent(path)
+}
+func MarkRequestArchiveSent(path string) error { return markLogSent(apiLog(), path) }
+func markLogSent(l *rotatingLog, path string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if filepath.Dir(path) != l.dir || !strings.HasPrefix(path, l.path()+".") ||
@@ -314,9 +340,12 @@ func MarkRequestArchiveSent(path string) error {
 }
 
 // MaintainRecoveryLogs also seals a quiet log at the day boundary.
-func MaintainRecoveryLogs(archiveRequests bool) error {
+func MaintainRecoveryLogs(archiveRequests, archiveTechnical bool) error {
 	request := apiLog()
 	request.preserve.Store(archiveRequests)
+	if logFile != nil {
+		logFile.preserve.Store(archiveTechnical)
+	}
 	for _, l := range []*rotatingLog{request, logFile} {
 		if l == nil {
 			continue

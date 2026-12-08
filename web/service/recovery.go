@@ -95,8 +95,9 @@ type RecoveryStatus struct {
 }
 
 type RecoveryDelivery struct {
-	PartsSent int       `json:"partsSent"`
-	Delivered time.Time `json:"delivered"`
+	Individual bool      `json:"individual,omitempty"`
+	PartsSent  int       `json:"partsSent"`
+	Delivered  time.Time `json:"delivered"`
 }
 
 type RecoveryPreferences struct {
@@ -621,8 +622,8 @@ func createRecoveryBundle(settings RecoveryPreferences, recipient *age.X25519Rec
 		if err != nil {
 			return status, err
 		}
-		if approved.RequestLogs {
-			archives, err := logger.RequestArchives()
+		if approved.RequestLogs || approved.TechnicalLogs {
+			archives, err := logger.BackupLogArchives(approved.RequestLogs, approved.TechnicalLogs)
 			if err != nil {
 				return status, err
 			}

@@ -148,6 +148,9 @@ func deliverRecoveryGrouped(status *RecoveryStatus, chat int64, send recoverySen
 	if len(status.Parts) == 0 || progress.PartsSent < 0 || progress.PartsSent > len(status.Parts) {
 		return errors.New("invalid backup upload state")
 	}
+	if progress.Individual {
+		group = nil
+	}
 	single := len(status.Parts) == 1
 	var batch []recoveryNamedReader
 	var offset int64
@@ -178,7 +181,9 @@ func deliverRecoveryGrouped(status *RecoveryStatus, chat int64, send recoverySen
 		}
 		if group != nil && len(batch) > 1 {
 			if err := group(batch); err != nil {
-				return err
+				progress.Individual = true
+				status.Deliveries[chat] = progress
+				return errors.Join(err, writeRecoveryStatus(dir, *status))
 			}
 		} else if err := send(reader); err != nil {
 			return err
@@ -280,7 +285,7 @@ func updateRecoveryDelivered(status *RecoveryStatus, chats []int64) error {
 		return err
 	}
 	for _, p := range status.LogArchives {
-		if err := logger.MarkRequestArchiveSent(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := logger.MarkBackupLogSent(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
@@ -318,7 +323,7 @@ func runPortableRecovery(ctx context.Context, create bool) {
 		_ = SetOperationalAlert("backup/local", 4, "Backup inventory could not be read")
 		return
 	}
-	if err := logger.MaintainRecoveryLogs(telegram.sendLogs); err != nil {
+	if err := logger.MaintainRecoveryLogs(telegram.sendLogs, approved.TechnicalLogs); err != nil {
 		_ = SetOperationalAlert("logs/space", 3, err.Error())
 	}
 	var retained []RecoveryStatus
