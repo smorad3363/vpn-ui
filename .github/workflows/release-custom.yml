@@ -26,7 +26,7 @@ jobs:
       - name: Validate source and installers
         run: |
           set -euo pipefail
-          for script in deploy.sh build.sh build/core/build.sh stargate-ui.sh; do bash -n "$script"; done
+          for script in deploy.sh build.sh build/core/build.sh build/backend/build.sh build/ci-dependencies.sh stargate-ui.sh; do bash -n "$script"; done
           node --check web/assets/js/sales.js
           node --check web/assets/js/panel-alerts.js
           test ! -f .gitmodules
@@ -47,9 +47,13 @@ jobs:
           ./build.sh --quick --skip-bundle --arch amd64
           test "$(build/out/stargate-ui-amd64 -v)" = 1.10.0-rc.6
       - name: Fast regression gate before expensive dependencies
+        env:
+          VPNUI_LOG_FOLDER: ${{ runner.temp }}/fast-panel-test-logs
+          XRAY_LOCATION_ASSET: ${{ github.workspace }}/corebundle/core
         run: |
           set -euo pipefail
-          go test ./backend -count=1
+          mkdir -p "$VPNUI_LOG_FOLDER"
+          go test ./backend -count=10
           go test ./web/controller -run 'TestAPIDetail|TestRequestAudit' -count=1
       - name: Cache fingerprints
         id: fingerprints
@@ -64,7 +68,7 @@ jobs:
           path: |
             corebundle/core/amd64/xray
             .ci-cache/core.sha256
-          key: core-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fingerprints.outputs.go }}-${{ hashFiles('third_party/Xray-core/**', 'build/core/build.sh', 'build/lib/**') }}
+          key: core-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fingerprints.outputs.go }}-${{ hashFiles('third_party/Xray-core/**', 'build/core/build.sh', 'build/lib/**', 'build/ci-dependencies.sh') }}
       - name: Restore native daemon bundle
         id: backend-cache
         uses: actions/cache/restore@v4
@@ -72,7 +76,7 @@ jobs:
           path: |
             backend/bin/amd64
             .ci-cache/backend.sha256
-          key: native-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fingerprints.outputs.week }}-${{ hashFiles('build/backend/**', 'build/lib/**', 'third_party/telemt/**') }}
+          key: native-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fingerprints.outputs.week }}-${{ hashFiles('build/backend/**', 'build/lib/**', 'third_party/telemt/**', 'build/ci-dependencies.sh') }}
       - name: Restore geo assets
         id: geo-cache
         uses: actions/cache/restore@v4
