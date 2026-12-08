@@ -127,18 +127,26 @@ if [[ "$MODE" == "update" ]]; then
     [[ -z "${VPNUI_DB_FOLDER:-}" || "$VPNUI_DB_FOLDER" == "$DEST_DIR" ]] || die "Custom database folder; refusing automatic migration."
 fi
 
-if   command -v curl >/dev/null 2>&1; then DL="curl"
+PREVIEW_BINARY="${VPNUI_PREVIEW_BINARY:-}"
+if [[ -n "$PREVIEW_BINARY" ]]; then
+    [[ "$MODE" == "update" ]] || die "A preview can only upgrade an existing installation."
+    [[ -f "$PREVIEW_BINARY" && -r "$PREVIEW_BINARY" ]] || die "Preview binary is missing or unreadable."
+    [[ "${VPNUI_PREVIEW_SHA256:-}" =~ ^[a-fA-F0-9]{64}$ ]] || die "Preview SHA256 is required."
+elif command -v curl >/dev/null 2>&1; then DL="curl"
 elif command -v wget >/dev/null 2>&1; then DL="wget"
 else die "need 'curl' or 'wget' to download the release."; fi
 
 # Resolve + download the latest release asset
-msg "Fetching ${RELEASE_TAG:-latest release} of $REPO"
-
-# Best-effort: read the release tag from the /releases/latest redirect (display only).
 ver="$RELEASE_TAG"
-if [[ -z "$ver" && "$DL" == "curl" ]]; then
-    ver="$(curl -sILo /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null \
-           | grep -oE 'tag/[^/[:space:]]+$' | sed 's#tag/##' || true)"
+if [[ -n "$PREVIEW_BINARY" ]]; then
+    ver="local preview"
+else
+    msg "Fetching ${RELEASE_TAG:-latest release} of $REPO"
+    # Best-effort: read the release tag from the /releases/latest redirect (display only).
+    if [[ -z "$ver" && "$DL" == "curl" ]]; then
+        ver="$(curl -sILo /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null \
+               | grep -oE 'tag/[^/[:space:]]+$' | sed 's#tag/##' || true)"
+    fi
 fi
 [[ -n "$ver" ]] && act "release: ${GREEN}${ver}${R}" || act "asset: ${GREEN}${ASSET}${R}"
 if [[ "$MODE" == "update" ]]; then
@@ -316,14 +324,21 @@ trap 'dl_cleanup' EXIT
 trap 'dl_cleanup; exit 130' INT
 trap 'dl_cleanup; exit 143' TERM
 
-msg "Downloading ${ASSET}"
-fetch_asset "$DL_URL" "$tmp" \
-    || die "download failed from $DL_URL — is there a published release with a '$ASSET' asset?"
+if [[ -n "$PREVIEW_BINARY" ]]; then
+    msg "Verifying the local preview binary"
+    cp -- "$PREVIEW_BINARY" "$tmp"
+    command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required for preview installation."
+    printf '%s  %s\n' "$VPNUI_PREVIEW_SHA256" "$tmp" | sha256sum --status -c - || die "Preview checksum mismatch."
+else
+    msg "Downloading ${ASSET}"
+    fetch_asset "$DL_URL" "$tmp" \
+        || die "download failed from $DL_URL — is there a published release with a '$ASSET' asset?"
+fi
 # Back to the plain tmp-file cleanup for the rest of the run: nothing below this
 # point owns a background job, so the download's signal handling ends here.
 trap - INT TERM
 
-if [[ -n "$RELEASE_TAG" ]]; then
+if [[ -z "$PREVIEW_BINARY" && -n "$RELEASE_TAG" ]]; then
     command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required for pinned installation."
     if [[ "$DL" == "curl" ]]; then
         sums="$(curl -fsSL --retry 2 "$RELEASE_URL/SHA256SUMS")" || die "Could not download release checksums."
@@ -342,7 +357,11 @@ if command -v file >/dev/null 2>&1; then
 else
     [[ "$(head -c4 "$tmp")" == $'\x7fELF' ]] || die "downloaded file is not an ELF binary."
 fi
-ok "downloaded $(fmt_bytes "$DL_BYTES") in $(fmt_time "$DL_SECS")  (avg $(fmt_bytes "$DL_RATE")/s)"
+if [[ -n "$PREVIEW_BINARY" ]]; then
+    ok "Local preview checksum verified."
+else
+    ok "downloaded $(fmt_bytes "$DL_BYTES") in $(fmt_time "$DL_SECS")  (avg $(fmt_bytes "$DL_RATE")/s)"
+fi
 
 # The panel's systemd unit name, resolved LAZILY (once per call) rather than pinned
 # at the top of the script, because the answer changes underneath us: before the

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the real upgrade control flow in an isolated temp directory."""
+import hashlib
 import os
 import pathlib
 import sqlite3
@@ -158,6 +159,22 @@ esac
         self.assertIn("Release checksum mismatch", r.stdout)
         self.assertEqual(self.bin.read_bytes(), self.original_bin)
         self.assertEqual(self.db.read_bytes(), self.original_db)
+        self.assertNotIn("stop ", self.trace.read_text())
+
+    def test_preview_installs_verified_local_binary(self):
+        executable(self.mock / "curl", "#!/bin/bash\nexit 9\n")
+        r = self.deploy(VPNUI_PREVIEW_BINARY=str(self.new),
+                        VPNUI_PREVIEW_SHA256=hashlib.sha256(self.new.read_bytes()).hexdigest())
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.bin.read_bytes(), self.new.read_bytes())
+        self.assertEqual(self.db.read_bytes(), self.original_db)
+        self.assertIn("Local preview checksum verified", r.stdout)
+
+    def test_preview_checksum_mismatch_keeps_service_running(self):
+        r = self.deploy(VPNUI_PREVIEW_BINARY=str(self.new), VPNUI_PREVIEW_SHA256="0" * 64)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("Preview checksum mismatch", r.stdout)
+        self.assertEqual(self.bin.read_bytes(), self.original_bin)
         self.assertNotIn("stop ", self.trace.read_text())
 
 if __name__ == "__main__":

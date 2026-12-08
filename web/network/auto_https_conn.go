@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 )
 
@@ -20,14 +22,20 @@ type AutoHttpsConn struct {
 	firstBuf []byte
 	bufStart int
 
+	httpsAuthority  string
 	readRequestOnce sync.Once
 }
 
 // NewAutoHttpsConn creates a new AutoHttpsConn that wraps the given connection.
 // It enables automatic redirection of HTTP requests to HTTPS.
 func NewAutoHttpsConn(conn net.Conn) net.Conn {
+	return newAutoHttpsConn(conn, "")
+}
+
+func newAutoHttpsConn(conn net.Conn, httpsAuthority string) net.Conn {
 	return &AutoHttpsConn{
-		Conn: conn,
+		Conn:           conn,
+		httpsAuthority: httpsAuthority,
 	}
 }
 
@@ -53,7 +61,15 @@ func (c *AutoHttpsConn) readRequest() bool {
 		Close:         true,
 	}
 	resp.StatusCode = http.StatusTemporaryRedirect
-	location := fmt.Sprintf("https://%v%v", request.Host, request.RequestURI)
+	host := request.Host
+	if c.httpsAuthority != "" {
+		requestURL := url.URL{Host: host}
+		canonicalURL := url.URL{Host: c.httpsAuthority}
+		if !strings.EqualFold(requestURL.Hostname(), canonicalURL.Hostname()) {
+			host = c.httpsAuthority
+		}
+	}
+	location := fmt.Sprintf("https://%s%s", host, request.URL.RequestURI())
 	resp.Header.Set("Location", location)
 	resp.Write(c.Conn)
 	c.Close()

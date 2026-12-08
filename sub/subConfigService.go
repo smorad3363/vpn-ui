@@ -46,7 +46,6 @@ type SubConfigLink struct {
 // what the renderers fall back to when no external proxy is configured (the same rule
 // the panel's own buttons follow, where it is the admin's browser host).
 func (s *SubService) ConfigFiles(subId string, host string) []SubConfigFile {
-	s.address = host
 	inbounds, err := s.getInboundsBySubId(subId)
 	if err != nil {
 		return nil
