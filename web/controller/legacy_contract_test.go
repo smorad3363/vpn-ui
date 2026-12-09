@@ -142,6 +142,15 @@ func TestLegacyHTTPContractFixture(t *testing.T) {
 	if rc {
 		var routes []string
 		for _, route := range router.Routes() {
+			// Precisely allow the three new browser-only OpenVPN UDP controls.
+			// Every existing route and every /panel/api route remains in the
+			// comparison. The new controls have their own permission tests.
+			switch route.Method + " " + route.Path {
+			case "GET " + base + "panel/openvpn/:id/udp",
+				"GET " + base + "panel/openvpn/:id/udp/status",
+				"POST " + base + "panel/openvpn/:id/udp/status":
+				continue
+			}
 			// These new super-admin-only diagnostic controls are additive, not legacy bot routes.
 			if !strings.HasPrefix(route.Path, base+"panel/setting/telegram/recovery") &&
 				route.Path != base+"panel/sales/requests/detail-settings" {

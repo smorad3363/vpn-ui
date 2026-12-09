@@ -10,13 +10,20 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
+func registerPanelOpenVPNUDPRoutes(g *gin.RouterGroup) {
+	a := &InboundController{}
+	g.GET("/openvpn/:id/udp", requirePerm(model.PermAccessInbounds), requireInboundAccess(), a.downloadPanelOpenVPNUDP)
+	g.GET("/openvpn/:id/udp/status", requireSuperAdmin(), a.panelOpenVPNUDPStatus)
+	g.POST("/openvpn/:id/udp/status", requireSuperAdmin(), a.setPanelOpenVPNUDP)
+}
+
 func (a *InboundController) panelOpenVPNUDPInbound(c *gin.Context) (*model.Inbound, error) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
 		return nil, fmt.Errorf("OpenVPN inbound not found")
 	}
 	inbound, err := a.inboundService.GetInbound(id)
-	if err != nil || inbound.Protocol != model.OPENVPN {
+	if err != nil || inbound == nil || inbound.Protocol != model.OPENVPN {
 		return nil, fmt.Errorf("OpenVPN inbound not found")
 	}
 	return inbound, nil
