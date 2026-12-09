@@ -14,8 +14,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
@@ -33,6 +35,11 @@ type OpenVpnService struct {
 	radiusService  *RadiusService
 	radiusSecret   string
 }
+
+var (
+	openVpnPendingPools = map[int]bool{} // guarded by vpnClientChangesMu
+	openVpnRetryClients atomic.Bool
+)
 
 // openvpnSettings represents the OpenVPN-specific settings stored in the inbound's Settings JSON.
 // ovpnMaxMssfix is the largest encapsulated packet the server will let a tunnelled TCP
@@ -86,6 +93,42 @@ type openvpnSettings struct {
 // effectiveRanges returns the inbound's UDP-side (10.2.x) client ranges, or nil
 // to signal the legacy id-derived /24.
 func (o *openvpnSettings) effectiveRanges() []string { return o.IpRanges }
+
+func sameOpenVpnPool(before, after *model.Inbound) bool {
+	s := OpenVpnService{}
+	old, oldErr := s.parseSettings(before)
+	next, nextErr := s.parseSettings(after)
+	if oldErr != nil || nextErr != nil {
+		return false
+	}
+	oldIP, oldBits := ovpnBlockFor(before, old, "tcp")
+	newIP, newBits := ovpnBlockFor(after, next, "tcp")
+	return oldIP.Equal(newIP) && oldBits == newBits
+}
+
+// CanApplyInboundClientChanges identifies a legacy full-inbound update that
+// keeps the running server's parameters and existing login credentials.
+func (s *OpenVpnService) CanApplyInboundClientChanges(before, after *model.Inbound) bool {
+	if before == nil || before.Protocol != model.OPENVPN || after.Protocol != model.OPENVPN ||
+		before.Port != after.Port || before.Listen != after.Listen || before.Enable != after.Enable ||
+		!sameOpenVpnPool(before, after) {
+		return false
+	}
+	old, _ := s.parseSettings(before)
+	next, _ := s.parseSettings(after)
+	logins := make(map[string]string, len(next.Clients))
+	for _, client := range next.Clients {
+		logins[client.ID] = client.Password
+	}
+	for _, client := range old.Clients {
+		if password, ok := logins[client.ID]; !ok || password != client.Password {
+			return false
+		}
+	}
+	old.Clients, next.Clients = nil, nil
+	old.IpRanges, next.IpRanges = nil, nil
+	return reflect.DeepEqual(old, next)
+}
 
 // ovpnExternalProxy is one `remote` override for exported client configs —
 // e.g. a relay/CDN address handed to clients instead of this server's IP.
@@ -484,6 +527,79 @@ func (s *OpenVpnService) GenerateAllConfigs(preserveLeases bool) error {
 	return nil
 }
 
+// ApplyClientChanges publishes block files for future connections and refreshes
+// the live Xray routes. Only a transport whose real server network grew needs
+// a new OpenVPN process. Legacy full-inbound writes can grow it before this hook.
+func (s *OpenVpnService) ApplyClientChanges(previous *model.Inbound) error {
+	vpnClientChangesMu.Lock()
+	defer vpnClientChangesMu.Unlock()
+	err := s.applyClientChanges(previous)
+	openVpnRetryClients.Store(err != nil)
+	return err
+}
+
+func (s *OpenVpnService) RetryClientChanges() {
+	if openVpnRetryClients.Swap(false) {
+		if err := s.ApplyClientChanges(nil); err != nil {
+			logger.Warning("OpenVPN: retrying live client changes:", err)
+		}
+	}
+}
+
+func (s *OpenVpnService) applyClientChanges(previous *model.Inbound) error {
+	grown, err := autoExpandVpnRanges(string(model.OPENVPN))
+	for _, id := range grown {
+		openVpnPendingPools[id] = true
+	}
+	if err != nil {
+		return err
+	}
+	inbounds, err := s.GetOpenVpnInbounds()
+	if err != nil || len(inbounds) == 0 {
+		return err
+	}
+	for _, inbound := range inbounds {
+		if previous != nil && previous.Id == inbound.Id && !sameOpenVpnPool(previous, inbound) {
+			openVpnPendingPools[inbound.Id] = true
+		}
+	}
+	if procMgr.AnyRunningWithPrefix("openvpn-server-") {
+		for _, inbound := range inbounds {
+			if !inbound.Enable {
+				continue
+			}
+			if openVpnPendingPools[inbound.Id] {
+				if err := s.generateServerConfigs(inbound, true); err != nil {
+					return err
+				}
+				continue
+			}
+			settings, err := s.parseSettings(inbound)
+			if err != nil {
+				return err
+			}
+			for _, proto := range []string{"udp", "tcp"} {
+				if procMgr.IsRunning(ovpnProcName(inbound.Id, proto)) {
+					if err := s.writeClientConfigDir(inbound, settings, proto, true); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if len(openVpnPendingPools) > 0 {
+			if err := s.nftService.ApplyNftRules(); err != nil {
+				return err
+			}
+			if err := s.restartServices(openVpnPendingPools); err != nil {
+				return err
+			}
+		}
+		s.KillDisabledSessions()
+	}
+	clear(openVpnPendingPools)
+	return (&XrayService{}).RefreshVpnRouting()
+}
+
 // generateServerConfigs writes the UDP and TCP server config files for an OpenVPN inbound.
 func (s *OpenVpnService) generateServerConfigs(inbound *model.Inbound, preserveLeases bool) error {
 	settings, err := s.parseSettings(inbound)
@@ -550,9 +666,14 @@ func ovpnProcName(inboundId int, proto string) string {
 // use. Lookups are keyed by common-name, which username-as-common-name sets to
 // the authenticated username (client.ID).
 func (s *OpenVpnService) writeClientConfigDir(inbound *model.Inbound, settings *openvpnSettings, proto string, preserveLeases bool) error {
-	ccdDir := fmt.Sprintf("%s/ccd-%s", s.configDir(inbound.Id), proto)
-	// Rebuild from scratch so deleted/renamed users don't leave stale pins.
-	os.RemoveAll(ccdDir)
+	return s.writeClientBlocks(s.configDir(inbound.Id), inbound, settings, proto, preserveLeases)
+}
+
+func (s *OpenVpnService) writeClientBlocks(dir string, inbound *model.Inbound, settings *openvpnSettings, proto string, preserveLeases bool) error {
+	ccdDir := filepath.Join(dir, "ccd-"+proto)
+	if !preserveLeases {
+		os.RemoveAll(ccdDir)
+	}
 	if err := os.MkdirAll(ccdDir, 0755); err != nil {
 		return err
 	}
@@ -568,14 +689,13 @@ func (s *OpenVpnService) writeClientConfigDir(inbound *model.Inbound, settings *
 	// tunnel (a kick war that looks like "both connect"). The empty ccd dir stays
 	// (referenced by the server config); the hook pushes each device's IP via
 	// ifconfig-push.
-	blocksDir := fmt.Sprintf("%s/blocks-%s", s.configDir(inbound.Id), proto)
-	os.RemoveAll(blocksDir)
+	blocksDir := filepath.Join(dir, "blocks-"+proto)
 	if err := os.MkdirAll(blocksDir, 0755); err != nil {
 		return err
 	}
 	// Fresh lease dir on every (re)gen — a config change restarts the daemon, dropping
 	// all sessions, so no live lease can be lost here.
-	leaseDir := fmt.Sprintf("%s/leases-%s", s.configDir(inbound.Id), proto)
+	leaseDir := filepath.Join(dir, "leases-"+proto)
 	// preserveLeases keeps live per-device lease files for a client-only change (add/
 	// edit) so connected devices aren't evicted. A full regenerate (inbound change /
 	// restart) wipes them: the restart drops all sessions, and stale leases would
@@ -588,11 +708,12 @@ func (s *OpenVpnService) writeClientConfigDir(inbound *model.Inbound, settings *
 	// Publish the User Limit Strategy for the connect hook: "reject" refuses an extra
 	// device; "accept" evicts the account's oldest. One file per proto (udp/tcp share it).
 	strategy := normUserLimitStrategy(settings.UserLimitStrategy)
-	if err := s.writeFile(fmt.Sprintf("%s/strategy-%s", s.configDir(inbound.Id), proto), strategy+"\n"); err != nil {
+	if err := writeOpenVpnBlock(filepath.Join(dir, "strategy-"+proto), strategy+"\n"); err != nil {
 		return err
 	}
 
 	subnets := ovpnSubnetsOrDefault(settings, proto, inbound.Id)
+	active := make(map[string]bool, len(settings.Clients))
 	for i, client := range settings.Clients {
 		if client.ID == "" {
 			continue
@@ -644,11 +765,49 @@ func (s *OpenVpnService) writeClientConfigDir(inbound *model.Inbound, settings *
 		// "<serverBlockMask> <ip1> <ip2> ...": the hook leases a free IP from the list
 		// and pushes ifconfig-push <freeIP> <serverBlockMask> (topology subnet).
 		content := mask + " " + strings.Join(ips, " ") + "\n"
-		if err := s.writeFile(fmt.Sprintf("%s/%s", blocksDir, client.ID), content); err != nil {
+		if err := writeOpenVpnBlock(filepath.Join(blocksDir, client.ID), content); err != nil {
 			return err
+		}
+		active[client.ID] = true
+	}
+	files, err := os.ReadDir(blocksDir)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if !file.IsDir() && !active[file.Name()] {
+			if err := os.Remove(filepath.Join(blocksDir, file.Name())); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// Replace a block atomically so a concurrent connect hook reads a complete
+// assignment. Keeping unchanged files also keeps existing leases steady.
+func writeOpenVpnBlock(path, content string) error {
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == content {
+		return nil
+	}
+	temp, err := os.CreateTemp(filepath.Dir(path), ".openvpn-block-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	if err := temp.Chmod(0644); err != nil {
+		temp.Close()
+		return err
+	}
+	_, writeErr := temp.WriteString(content)
+	closeErr := temp.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(temp.Name(), path)
 }
 
 // buildServerConfig returns the OpenVPN server config content for a given protocol.
@@ -877,7 +1036,13 @@ func (s *OpenVpnService) SetupRouting() error {
 // no longer corresponds to an enabled transport (disabled toggle, disabled or
 // deleted inbound) is stopped, so nothing lingers.
 func (s *OpenVpnService) RestartServices() error {
-	migrateFromSystemd()
+	return s.restartServices(nil)
+}
+
+func (s *OpenVpnService) restartServices(only map[int]bool) error {
+	if only == nil {
+		migrateFromSystemd()
+	}
 
 	inbounds, err := s.GetOpenVpnInbounds()
 	if err != nil {
@@ -888,6 +1053,9 @@ func (s *OpenVpnService) RestartServices() error {
 	desired := map[string]bool{}
 
 	for _, inbound := range inbounds {
+		if only != nil && !only[inbound.Id] {
+			continue
+		}
 		settings, err := s.parseSettings(inbound)
 		if err != nil {
 			logger.Warning("OpenVPN: skipping inbound", inbound.Id, err)
@@ -903,10 +1071,24 @@ func (s *OpenVpnService) RestartServices() error {
 			desired[name] = true
 			confPath := fmt.Sprintf("%s/server-%s.conf", dir, proto)
 			args := []string{"--suppress-timestamps", "--config", confPath}
+			if only != nil {
+				if err := procMgr.Stop(name); err != nil {
+					return err
+				}
+				if err := os.RemoveAll(filepath.Join(dir, "leases-"+proto)); err != nil {
+					return err
+				}
+			}
 			if err := procMgr.Start(name, bin, args, nil, dir); err != nil {
 				logger.Warning("OpenVPN: failed to start", name, err)
+				if only != nil {
+					return err
+				}
 			}
 		}
+	}
+	if only != nil {
+		return nil
 	}
 
 	// Stop every managed OpenVPN process that shouldn't be running anymore.

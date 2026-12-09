@@ -54,8 +54,8 @@ func TestL2tpClientAddKeepsDaemonConfigAndExistingAddress(t *testing.T) {
 					t.Fatalf("add: restart=%t, err=%v", restart, err)
 				}
 				expanded, err := autoExpandVpnRanges("l2tp")
-				if err != nil || expanded != expectGrowth {
-					t.Fatalf("expand: expanded=%t, expected=%t, err=%v", expanded, expectGrowth, err)
+				if err != nil || (len(expanded) != 0) != expectGrowth {
+					t.Fatalf("expand: expanded=%v, expected=%t, err=%v", expanded, expectGrowth, err)
 				}
 				saved := readInbound()
 				if !l2tp.CanApplyInboundClientChanges(prior, saved) {

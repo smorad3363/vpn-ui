@@ -211,35 +211,27 @@ func (a *InboundController) pptpChanged(clientOnly bool) error {
 }
 
 // onOpenVpnChanged regenerates OpenVPN configs and restarts services when an OpenVPN inbound is modified.
-func (a *InboundController) onOpenVpnChanged()             { a.openVpnChanged(false) }
-func (a *InboundController) onOpenVpnClientChanged() error { return a.openVpnChanged(true) }
-func (a *InboundController) openVpnChanged(clientOnly bool) error {
-	var failures error
-	expanded := service.AutoExpandVpnRanges("openvpn")
-	// Keep live per-device leases on a client-only change (unless the pool expanded,
-	// which needs a full regenerate + restart) so connected devices keep their IPs.
-	preserveLeases := clientOnly && !expanded
-	if err := a.openvpnService.GenerateAllConfigs(preserveLeases); err != nil {
+func (a *InboundController) onOpenVpnChanged() {
+	service.AutoExpandVpnRanges("openvpn")
+	if err := a.openvpnService.GenerateAllConfigs(false); err != nil {
 		logger.Warning("OpenVPN: config generation failed:", err)
-		failures = errors.Join(failures, err)
 	}
 	if err := a.openvpnService.SetupRouting(); err != nil {
 		logger.Warning("OpenVPN: routing setup failed:", err)
-		failures = errors.Join(failures, err)
 	}
-	// Adding/editing a client writes its client-config-dir block file without a
-	// restart; the running server reads it on the client's next connect. Restart only
-	// for inbound-level changes or a pool expansion.
-	if !clientOnly || expanded {
-		if err := a.openvpnService.RestartServices(); err != nil {
-			logger.Warning("OpenVPN: service restart failed:", err)
-			failures = errors.Join(failures, err)
-		}
+	if err := a.openvpnService.RestartServices(); err != nil {
+		logger.Warning("OpenVPN: service restart failed:", err)
 	}
 	a.openvpnService.KillDisabledSessions()
-	// OpenVPN routes through Xray via dokodemo-door, so Xray routing must refresh.
 	a.xrayService.SetToNeedRestart()
-	return failures
+}
+
+func (a *InboundController) onOpenVpnClientChanged() error {
+	err := a.openvpnService.ApplyClientChanges(nil)
+	if err != nil {
+		logger.Warning("OpenVPN: live client changes:", err)
+	}
+	return err
 }
 
 // onOcservChanged regenerates OpenConnect configs and restarts services when an
@@ -906,6 +898,7 @@ func (a *InboundController) updateInbound(c *gin.Context) {
 	}
 	// Assign/validate VPN client IP ranges (no-op for non-VPN protocols),
 	// excluding this inbound so its own ranges aren't seen as overlaps.
+	openVpnClientUpdate := a.openvpnService.CanApplyInboundClientChanges(stored, inbound)
 	if err := service.NormalizeVpnRanges(inbound, id); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -918,6 +911,13 @@ func (a *InboundController) updateInbound(c *gin.Context) {
 	a.syncInboundAccounts(inbound.Id)
 	if a.l2tpService.CanApplyInboundClientChanges(stored, inbound) {
 		_ = a.onL2tpClientChanged()
+		jsonMsgObj(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), inbound, nil)
+		return
+	}
+	if openVpnClientUpdate {
+		if err := a.openvpnService.ApplyClientChanges(stored); err != nil {
+			logger.Warning("OpenVPN: live inbound client changes:", err)
+		}
 		jsonMsgObj(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), inbound, nil)
 		return
 	}
@@ -1329,8 +1329,8 @@ func (a *InboundController) copyInboundClients(c *gin.Context) {
 	a.syncInboundAccounts(targetID)
 	a.syncInboundAccounts(req.SourceInboundID)
 	jsonObj(c, result, nil)
-	if inbound, _ := a.inboundService.GetInbound(targetID); inbound != nil && inbound.Protocol == model.L2TP {
-		_ = a.onL2tpClientChanged()
+	if target, _ := a.inboundService.GetInbound(targetID); target != nil && (target.Protocol == model.L2TP || target.Protocol == model.OPENVPN) {
+		_ = a.reconcileForInbounds([]int{targetID}, needRestart)
 	} else if needRestart {
 		a.xrayService.SetToNeedRestart()
 	}
@@ -3091,8 +3091,8 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 		protocols[inbound.Protocol] = true
 	}
 
-	// Each VPN hook applies its own changes. L2TP applies routing live; a
-	// fallback flag from a client write cannot require restarting its core.
+	// Each VPN hook applies its own changes. L2TP and OpenVPN refresh routing
+	// live for account-only writes, even when an older caller supplies a restart flag.
 	//
 	// needRestart is the whole point of the flag: AddInboundClient and
 	// UpdateInboundClient push the account into the running core over the Xray API
@@ -3101,7 +3101,13 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 	// each time an operator added one vmess/vless/trojan account, which is what
 	// this used to do before the reconcile fan-out was factored out of the three
 	// client handlers.
-	xrayOnly := needRestart && (len(protocols) != 1 || !protocols[model.L2TP])
+	liveVpnCount := 0
+	for _, protocol := range []model.Protocol{model.L2TP, model.OPENVPN} {
+		if protocols[protocol] {
+			liveVpnCount++
+		}
+	}
+	xrayOnly := needRestart && (liveVpnCount == 0 || liveVpnCount != len(protocols))
 	for protocol := range protocols {
 		switch protocol {
 		case model.L2TP:
@@ -3135,8 +3141,8 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 		default:
 			// Nothing to do: the account is already in the running core if the API
 			// call succeeded, and needRestart already says so if it did not.
-			// A native membership projected alongside L2TP can also be new.
-			xrayOnly = xrayOnly || protocols[model.L2TP]
+			// A native membership projected alongside a live VPN can also be new.
+			xrayOnly = xrayOnly || liveVpnCount > 0
 		}
 	}
 	if xrayOnly {

@@ -1952,10 +1952,10 @@ func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
 	}
 	target, terr := s.GetInbound(data.Id)
 	if terr == nil && target != nil {
-		if target.Protocol == model.L2TP {
+		if target.Protocol == model.L2TP || target.Protocol == model.OPENVPN {
 			// Serialize the read/append with other adds and pool expansion.
-			l2tpClientChangesMu.Lock()
-			defer l2tpClientChangesMu.Unlock()
+			vpnClientChangesMu.Lock()
+			defer vpnClientChangesMu.Unlock()
 		}
 		if err := normalizeSharedVPNCredentials(clients, target.Protocol); err != nil {
 			return false, err
@@ -2116,7 +2116,7 @@ func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
 	}
 
 	db := database.GetDB()
-	if oldInbound.Protocol == model.L2TP {
+	if oldInbound.Protocol == model.L2TP || oldInbound.Protocol == model.OPENVPN {
 		// Xray's inbound sees VPN traffic by source IP. RADIUS reads the
 		// committed account, so there is no Xray user to add or restart for.
 		return false, db.Transaction(func(tx *gorm.DB) error {

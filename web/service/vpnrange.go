@@ -363,19 +363,19 @@ func AutoExpandVpnRanges(protocol string) bool {
 	if err != nil {
 		logger.Warning("VPN range auto-expand:", err)
 	}
-	return expanded
+	return len(expanded) != 0
 }
 
-func autoExpandVpnRanges(protocol string) (bool, error) {
+func autoExpandVpnRanges(protocol string) ([]int, error) {
 	db := database.GetDB()
 	if db == nil {
-		return false, nil
+		return nil, nil
 	}
 	var inbounds []*model.Inbound
 	if err := db.Where("protocol = ?", protocol).Find(&inbounds).Error; err != nil {
-		return false, err
+		return nil, err
 	}
-	expanded := false
+	var expanded []int
 	var failures error
 	for _, ib := range inbounds {
 		before := ib.Settings
@@ -385,8 +385,15 @@ func autoExpandVpnRanges(protocol string) (bool, error) {
 			continue
 		}
 		if ib.Settings != before {
-			if protocol == string(model.L2TP) && slices.Equal(l2tpRanges(&old), l2tpRanges(ib)) {
-				continue
+			switch ib.Protocol {
+			case model.L2TP:
+				if slices.Equal(l2tpRanges(&old), l2tpRanges(ib)) {
+					continue
+				}
+			case model.OPENVPN:
+				if sameOpenVpnPool(&old, ib) {
+					continue
+				}
 			}
 			// This is an update of the range fields in a clients-bearing blob. If
 			// another request saved a newer blob, reconcile from that one next time.
@@ -399,7 +406,7 @@ func autoExpandVpnRanges(protocol string) (bool, error) {
 				failures = errors.Join(failures, fmt.Errorf("inbound %d changed during range reconciliation", ib.Id))
 				continue
 			}
-			expanded = true
+			expanded = append(expanded, ib.Id)
 			logger.Infof("VPN ranges auto-expanded for inbound %d", ib.Id)
 		}
 	}

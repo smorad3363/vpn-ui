@@ -13,20 +13,32 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 )
 
-func TestLegacyL2tpClientWritesKeepRunningServices(t *testing.T) {
+func TestLegacyVpnClientWritesKeepRunningServices(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	for _, test := range []struct {
+		protocol model.Protocol
+		networks string
+	}{
+		{model.L2TP, `"ipRanges":["10.0.80.2-10.0.80.2"],"localIp":"10.0.80.1","userLimit":1`},
+		{model.OPENVPN, `"ipRanges":["10.2.80.2-10.2.80.254"],"userLimit":1,"caCert":"fixture-ca","serverCert":"fixture-cert","tlsCrypt":"fixture-key"`},
+	} {
+		t.Run(string(test.protocol), func(t *testing.T) { checkLegacyVpnClientWrites(t, test.protocol, test.networks) })
+	}
+}
+
+func checkLegacyVpnClientWrites(t *testing.T, protocol model.Protocol, network string) {
+	t.Helper()
 	f := newIdorFixture(t)
 	base := f.aliInbound
 	const first = `{"email":"first-l2tp","id":"first-l2tp","password":"fixture-first","enable":true}`
 	const second = `{"email":"next-l2tp","id":"next-l2tp","password":"fixture-next","enable":true}`
 	const third = `{"email":"last-l2tp","id":"last-l2tp","password":"fixture-last","enable":true}`
-	const network = `"ipRanges":["10.0.80.2-10.0.80.2"],"localIp":"10.0.80.1","userLimit":1`
-	base.Protocol = model.L2TP
+	base.Protocol = protocol
 	base.Settings = `{` + network + `,"clients":[` + first + `]}`
 	if err := database.GetDB().Save(base).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := (&service.SettingService{}).SetProvisionedProtocols([]string{"l2tp"}); err != nil {
+	if err := (&service.SettingService{}).SetProvisionedProtocols([]string{string(protocol)}); err != nil {
 		t.Fatal(err)
 	}
 	drainRestartFlag()

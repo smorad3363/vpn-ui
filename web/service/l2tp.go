@@ -31,8 +31,8 @@ type L2tpService struct {
 }
 
 var (
-	l2tpClientChangesMu sync.Mutex
-	l2tpRetryClients    atomic.Bool
+	vpnClientChangesMu sync.Mutex
+	l2tpRetryClients   atomic.Bool
 )
 
 // l2tpSettings represents the L2TP-specific settings stored in the inbound's Settings JSON.
@@ -157,8 +157,8 @@ func (s *L2tpService) CanApplyInboundClientChanges(before, after *model.Inbound)
 // ApplyClientChanges updates the data plane. xl2tpd keeps serving its PPP
 // sessions, and RADIUS reads credentials and allocates addresses from SQLite.
 func (s *L2tpService) ApplyClientChanges() error {
-	l2tpClientChangesMu.Lock()
-	defer l2tpClientChangesMu.Unlock()
+	vpnClientChangesMu.Lock()
+	defer vpnClientChangesMu.Unlock()
 	err := s.applyClientChanges()
 	l2tpRetryClients.Store(err != nil)
 	return err
@@ -178,7 +178,7 @@ func (s *L2tpService) applyClientChanges() error {
 			return err
 		}
 	}
-	return (&XrayService{}).RefreshL2tpRouting()
+	return (&XrayService{}).RefreshVpnRouting()
 }
 
 func (s *L2tpService) RetryClientChanges() {

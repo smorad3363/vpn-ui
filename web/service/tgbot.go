@@ -3404,6 +3404,11 @@ func (t *Tgbot) SubmitAddClient() (bool, error) {
 			logger.Warning("L2TP: applying bot client changes:", syncErr)
 		}
 	}
+	if err == nil && inbound.Protocol == model.OPENVPN {
+		if syncErr := (&OpenVpnService{}).ApplyClientChanges(nil); syncErr != nil {
+			logger.Warning("OpenVPN: applying bot client changes:", syncErr)
+		}
+	}
 	return needRestart, err
 }
 

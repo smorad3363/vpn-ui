@@ -380,9 +380,6 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		dokodemoConfig := s.l2tpService.GetDokodemoConfig(l2tpInbound)
 		xrayConfig.InboundConfigs = append(xrayConfig.InboundConfigs, *dokodemoConfig)
 	}
-	if len(l2tpInbounds) > 0 {
-		enableL2tpRoutingService(xrayConfig)
-	}
 
 	// Inject paired dokodemo-door inbounds for PPTP
 	pptpInbounds, _ := s.pptpService.GetPptpInbounds()
@@ -402,6 +399,10 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		}
 		dokodemoConfig := s.openvpnService.GetDokodemoConfig(ovpnInbound)
 		xrayConfig.InboundConfigs = append(xrayConfig.InboundConfigs, *dokodemoConfig)
+	}
+
+	if len(l2tpInbounds)+len(ovpnInbounds) > 0 {
+		enableVpnRoutingService(xrayConfig)
 	}
 
 	// Inject paired dokodemo-door inbounds for OpenConnect
@@ -538,7 +539,7 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 
 // Enable the extra gRPC service on the panel's private Xray listener only.
 // The panel's saved template and HTTP API never see this generated setting.
-func enableL2tpRoutingService(config *xray.Config) {
+func enableVpnRoutingService(config *xray.Config) {
 	var api map[string]json.RawMessage
 	if json.Unmarshal(config.API, &api) != nil {
 		return
@@ -573,10 +574,10 @@ func enableL2tpRoutingService(config *xray.Config) {
 	}
 }
 
-// RefreshL2tpRouting publishes the generated routing table without rebinding a
+// RefreshVpnRouting publishes the generated routing table without rebinding a
 // listener or changing existing connections. A stopped core reads the database
 // on its next start. A failed live apply leaves the running table in place.
-func (s *XrayService) RefreshL2tpRouting() error {
+func (s *XrayService) RefreshVpnRouting() error {
 	lock.Lock()
 	defer lock.Unlock()
 	if !s.IsXrayRunning() {
