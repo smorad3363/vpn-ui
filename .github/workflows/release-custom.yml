@@ -166,7 +166,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
-          test "$VERSION" = "v1.10.0-rc.8-ui.3-ovpn.1"
+          test "$VERSION" = "v1.10.0-rc.8-ui.3-ovpn.2"
           test -s build/out/stargate-ui-amd64
           (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
           notes="$RUNNER_TEMP/release-notes.md"

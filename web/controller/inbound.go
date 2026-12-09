@@ -2442,8 +2442,13 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 		return
 	}
 
+	// The existing endpoint also serves generic profiles to older sales bots.
+	// An absent or empty optional email must not select any account.
 	email := strings.TrimSpace(c.Query("email"))
-	if email != "" {
+	var content string
+	if email == "" {
+		content, err = a.openvpnService.GenerateClientConfig(inbound, proto, browserHost(c))
+	} else {
 		// Personal profiles now carry login secrets. Apply the same caller
 		// visibility filter as GET /get/:id before looking up the membership.
 		if !a.filterInboundForCaller(c, inbound) {
@@ -2451,7 +2456,11 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 			return
 		}
 		var allowed bool
-		clients, _ := a.inboundService.GetClients(inbound)
+		clients, lookupErr := a.inboundService.GetClients(inbound)
+		if lookupErr != nil {
+			c.Status(http.StatusNotFound)
+			return
+		}
 		for _, client := range clients {
 			if strings.EqualFold(client.Email, email) {
 				allowed = true
@@ -2462,8 +2471,8 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 			c.Status(http.StatusNotFound)
 			return
 		}
+		content, err = a.openvpnService.GenerateClientConfigForAccount(inbound, proto, browserHost(c), email)
 	}
-	content, err := a.openvpnService.GenerateClientConfigForAccount(inbound, proto, browserHost(c), email)
 	if err != nil {
 		jsonMsg(c, "Failed to generate client config", err)
 		return
@@ -2471,7 +2480,9 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 
 	filename := fmt.Sprintf("client-%s.ovpn", proto)
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
-	c.Header("Cache-Control", "private, no-store")
+	if email != "" {
+		c.Header("Cache-Control", "private, no-store")
+	}
 	c.Data(200, "application/x-openvpn-profile", []byte(content))
 }
 
