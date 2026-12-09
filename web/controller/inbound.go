@@ -2444,6 +2444,12 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 
 	email := strings.TrimSpace(c.Query("email"))
 	if email != "" {
+		// Personal profiles now carry login secrets. Apply the same caller
+		// visibility filter as GET /get/:id before looking up the membership.
+		if !a.filterInboundForCaller(c, inbound) {
+			c.Status(http.StatusNotFound)
+			return
+		}
 		var allowed bool
 		clients, _ := a.inboundService.GetClients(inbound)
 		for _, client := range clients {
@@ -2465,6 +2471,7 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 
 	filename := fmt.Sprintf("client-%s.ovpn", proto)
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
+	c.Header("Cache-Control", "private, no-store")
 	c.Data(200, "application/x-openvpn-profile", []byte(content))
 }
 

@@ -933,6 +933,37 @@ func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto stri
 	return s.GenerateClientConfigForAccount(inbound, proto, panelHost, "")
 }
 
+// openvpnClientAuth returns a generic prompt only for inbound-wide exports.
+// A personal profile must match exactly one membership and never fall back to
+// another account. Reject line breaks and inline closing tags without logging secrets.
+func openvpnClientAuth(settings *openvpnSettings, email string) (string, error) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return "auth-user-pass\n", nil
+	}
+	var match *openvpnClient
+	for i := range settings.Clients {
+		client := &settings.Clients[i]
+		if strings.EqualFold(client.Email, email) {
+			if match != nil {
+				return "", fmt.Errorf("OpenVPN account is ambiguous")
+			}
+			match = client
+		}
+	}
+	if match == nil {
+		return "", fmt.Errorf("OpenVPN account not found")
+	}
+	for _, value := range []string{match.ID, match.Password} {
+		if value == "" || strings.TrimSpace(value) != value ||
+			strings.ContainsAny(value, "\r\n\x00") ||
+			strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "</auth-user-pass") {
+			return "", fmt.Errorf("OpenVPN account credentials cannot be embedded")
+		}
+	}
+	return "<auth-user-pass>\n" + match.ID + "\n" + match.Password + "\n</auth-user-pass>\n", nil
+}
+
 func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, proto, panelHost, email string) (string, error) {
 	settings, err := s.parseSettings(inbound)
 	if err != nil {
@@ -1016,7 +1047,11 @@ func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, 
 		b.WriteString("explicit-exit-notify 3\n")
 	}
 	b.WriteString("remote-cert-tls server\n")
-	b.WriteString("auth-user-pass\n")
+	auth, err := openvpnClientAuth(settings, email)
+	if err != nil {
+		return "", err
+	}
+	b.WriteString(auth)
 	// This profile authenticates by username/password only and carries no
 	// <cert>/<key> (the server runs `verify-client-cert none`). OpenVPN Connect
 	// (openvpn3) otherwise rejects such a profile with "missing external
