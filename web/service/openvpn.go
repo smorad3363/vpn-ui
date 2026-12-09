@@ -935,13 +935,10 @@ func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto stri
 
 func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, proto, panelHost, email string) (string, error) {
 	// Keep the legacy API and subscription renderer strictly TCP-only.
-	if proto != "tcp" {
-		return "", fmt.Errorf("OpenVPN client profiles use TCP")
-	}
-	return s.renderClientConfig(inbound, proto, panelHost, email)
+	return s.renderClientConfig(inbound, proto, panelHost, email, false)
 }
 
-func (s *OpenVpnService) renderClientConfig(inbound *model.Inbound, proto, panelHost, email string) (string, error) {
+func (s *OpenVpnService) renderClientConfig(inbound *model.Inbound, proto, panelHost, email string, panelUDP bool) (string, error) {
 	settings, err := s.parseSettings(inbound)
 	if err != nil {
 		return "", err
@@ -960,8 +957,8 @@ func (s *OpenVpnService) renderClientConfig(inbound *model.Inbound, proto, panel
 		tcContent = ""
 	}
 
-	if proto != "tcp" && proto != "udp" {
-		return "", fmt.Errorf("Unsupported OpenVPN transport")
+	if proto != "tcp" && !(panelUDP && proto == "udp") {
+		return "", fmt.Errorf("OpenVPN client profiles use TCP")
 	}
 
 	port := settings.tcpListenPort(inbound.Port)

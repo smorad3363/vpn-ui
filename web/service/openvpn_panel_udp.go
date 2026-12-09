@@ -36,7 +36,7 @@ func (s *OpenVpnService) GeneratePanelUDPClientConfig(inbound *model.Inbound, ho
 	if !s.PanelOpenVPNUDPEnabled(inbound) || !inbound.Enable {
 		return "", fmt.Errorf("Panel UDP is disabled; enable it from the inbound download menu first")
 	}
-	return s.renderClientConfig(inbound, "udp", host, email)
+	return s.renderClientConfig(inbound, "udp", host, email, true)
 }
 
 var panelOpenVPNUDPMu sync.Mutex

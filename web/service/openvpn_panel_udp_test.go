@@ -24,7 +24,7 @@ func TestPanelOpenVPNUDPProfileIsolation(t *testing.T) {
 	if err != nil || !strings.Contains(tcp, "proto tcp\nremote vpn.example 443\n") {
 		t.Fatalf("TCP profile contract failed: %v", err)
 	}
-	udp, err := s.renderClientConfig(in, "udp", "vpn.example", "")
+	udp, err := s.renderClientConfig(in, "udp", "vpn.example", "", true)
 	if err != nil || !strings.Contains(udp, "proto udp\nremote vpn.example 1195\n") || !strings.Contains(udp, "explicit-exit-notify 3\n") {
 		t.Fatalf("UDP renderer did not use the correct transport and port: %v", err)
 	}
