@@ -420,6 +420,7 @@ func (s *Server) startTask() {
 			}
 		}
 	})
+	s.cron.AddFunc("@every 10s", s.l2tpService.RetryClientChanges)
 
 	// Republish the speed limit sidecar when the CONFIG changed, as opposed to when
 	// traffic flowed. The traffic job publishes it too, but only on a tick that carried

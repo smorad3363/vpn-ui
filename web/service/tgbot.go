@@ -3398,7 +3398,13 @@ func (t *Tgbot) SubmitAddClient() (bool, error) {
 		Settings: jsonString,
 	}
 
-	return t.inboundService.AddInboundClient(newInbound)
+	needRestart, err := t.inboundService.AddInboundClient(newInbound)
+	if err == nil && inbound.Protocol == model.L2TP {
+		if syncErr := (&L2tpService{}).ApplyClientChanges(); syncErr != nil {
+			logger.Warning("L2TP: applying bot client changes:", syncErr)
+		}
+	}
+	return needRestart, err
 }
 
 // checkAdmin checks if the given Telegram ID is an admin.

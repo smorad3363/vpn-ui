@@ -136,7 +136,7 @@ func (b *Balancer) SelectOutbounds() ([]string, error) {
 
 // GetPrincipleTarget implements routing.BalancerPrincipleTarget
 func (r *Router) GetPrincipleTarget(tag string) ([]string, error) {
-	if b, ok := r.balancers[tag]; ok {
+	if b := r.balancer(tag); b != nil {
 		if s, ok := b.strategy.(BalancingPrincipleTarget); ok {
 			candidates, err := b.SelectOutbounds()
 			if err != nil {
@@ -151,7 +151,7 @@ func (r *Router) GetPrincipleTarget(tag string) ([]string, error) {
 
 // SetOverrideTarget implements routing.BalancerOverrider
 func (r *Router) SetOverrideTarget(tag, target string) error {
-	if b, ok := r.balancers[tag]; ok {
+	if b := r.balancer(tag); b != nil {
 		b.override.Put(target)
 		return nil
 	}
@@ -160,8 +160,14 @@ func (r *Router) SetOverrideTarget(tag, target string) error {
 
 // GetOverrideTarget implements routing.BalancerOverrider
 func (r *Router) GetOverrideTarget(tag string) (string, error) {
-	if b, ok := r.balancers[tag]; ok {
+	if b := r.balancer(tag); b != nil {
 		return b.override.Get(), nil
 	}
 	return "", errors.New("cannot find tag")
+}
+
+func (r *Router) balancer(tag string) *Balancer {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.balancers[tag]
 }

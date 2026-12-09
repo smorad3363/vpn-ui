@@ -158,36 +158,28 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 }
 
 // onL2tpChanged regenerates L2TP configs and restarts services when an L2TP inbound is modified.
-func (a *InboundController) onL2tpChanged()             { a.l2tpChanged(false) }
-func (a *InboundController) onL2tpClientChanged() error { return a.l2tpChanged(true) }
-func (a *InboundController) l2tpChanged(clientOnly bool) error {
-	var failures error
-	expanded := service.AutoExpandVpnRanges("l2tp")
+func (a *InboundController) onL2tpChanged() {
+	service.AutoExpandVpnRanges("l2tp")
 	if err := a.l2tpService.GenerateAllConfigs(); err != nil {
 		logger.Warning("L2TP: config generation failed:", err)
-		failures = errors.Join(failures, err)
 	}
 	if err := a.l2tpService.SetupAllTproxy(); err != nil {
 		logger.Warning("L2TP: TPROXY setup failed:", err)
-		failures = errors.Join(failures, err)
 	}
-	// A client-only change (add/edit a client, reset traffic) needs no daemon
-	// restart: the in-binary RADIUS reads clients live from the DB and no per-client
-	// data lives in the xl2tpd config, so a restart would only drop connected
-	// tunnels. Restart for inbound-level changes, or when the pool auto-expanded.
-	if !clientOnly || expanded {
-		if err := a.l2tpService.RestartServices(); err != nil {
-			logger.Warning("L2TP: service restart failed:", err)
-			failures = errors.Join(failures, err)
-		}
-		// Drop cached per-device IP assignments so a changed User Limit / range /
-		// strategy takes effect on reconnect. Skipped on client-only changes so the
-		// idempotent-redial cache isn't cleared mid-session.
-		service.ResetAllocations("l2tp")
+	if err := a.l2tpService.RestartServices(); err != nil {
+		logger.Warning("L2TP: service restart failed:", err)
 	}
+	service.ResetAllocations("l2tp")
 	a.l2tpService.KillDisabledSessions()
 	a.xrayService.SetToNeedRestart()
-	return failures
+}
+
+func (a *InboundController) onL2tpClientChanged() error {
+	err := a.l2tpService.ApplyClientChanges()
+	if err != nil {
+		logger.Warning("L2TP: live client changes:", err)
+	}
+	return err
 }
 
 // onPptpChanged regenerates PPTP configs and restarts services when a PPTP inbound is modified.
@@ -883,7 +875,8 @@ func (a *InboundController) updateInbound(c *gin.Context) {
 	// posts the whole inbound object, so every field is present and overwrites the
 	// pre-filled one.
 	inbound := &model.Inbound{Id: id}
-	if stored, gerr := a.inboundService.GetInbound(id); gerr == nil && stored != nil {
+	stored, gerr := a.inboundService.GetInbound(id)
+	if gerr == nil && stored != nil {
 		prefill := *stored
 		// ClientStats is a has-many association, not an editable column; carrying
 		// it into the bind target would hand UpdateInbound a preloaded association
@@ -923,6 +916,11 @@ func (a *InboundController) updateInbound(c *gin.Context) {
 		return
 	}
 	a.syncInboundAccounts(inbound.Id)
+	if a.l2tpService.CanApplyInboundClientChanges(stored, inbound) {
+		_ = a.onL2tpClientChanged()
+		jsonMsgObj(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), inbound, nil)
+		return
+	}
 	jsonMsgObj(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), inbound, nil)
 	if inbound.Protocol == model.L2TP {
 		a.onL2tpChanged()
@@ -1118,9 +1116,8 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 			logger.Warning("recording account ownership:", err)
 		}
 	}
-	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientAddSuccess"), nil)
-
 	a.reconcileForInbounds(unionInboundIds(membershipIds, projected), needRestart)
+	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientAddSuccess"), nil)
 }
 
 // saveAccountClient writes a client that NO inbound addresses, and sets which
@@ -1332,7 +1329,9 @@ func (a *InboundController) copyInboundClients(c *gin.Context) {
 	a.syncInboundAccounts(targetID)
 	a.syncInboundAccounts(req.SourceInboundID)
 	jsonObj(c, result, nil)
-	if needRestart {
+	if inbound, _ := a.inboundService.GetInbound(targetID); inbound != nil && inbound.Protocol == model.L2TP {
+		_ = a.onL2tpClientChanged()
+	} else if needRestart {
 		a.xrayService.SetToNeedRestart()
 	}
 }
@@ -1378,7 +1377,7 @@ func (a *InboundController) delInboundClient(c *gin.Context) {
 	a.refundDeletedClient(email, used, usedKnown)
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientDeleteSuccess"), nil)
 	if oldInbound != nil && oldInbound.Protocol == model.L2TP {
-		a.onL2tpChanged()
+		_ = a.onL2tpClientChanged()
 	} else if oldInbound != nil && oldInbound.Protocol == model.PPTP {
 		a.onPptpChanged()
 	} else if oldInbound != nil && oldInbound.Protocol == model.OPENVPN {
@@ -3092,10 +3091,8 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 		protocols[inbound.Protocol] = true
 	}
 
-	// Each VPN hook regenerates its own daemon config and requests the Xray
-	// restart itself, so only the native Xray protocols fall through to the
-	// bare SetToNeedRestart below — and only when the caller could not apply the
-	// change live.
+	// Each VPN hook applies its own changes. L2TP applies routing live; a
+	// fallback flag from a client write cannot require restarting its core.
 	//
 	// needRestart is the whole point of the flag: AddInboundClient and
 	// UpdateInboundClient push the account into the running core over the Xray API
@@ -3104,7 +3101,7 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 	// each time an operator added one vmess/vless/trojan account, which is what
 	// this used to do before the reconcile fan-out was factored out of the three
 	// client handlers.
-	xrayOnly := needRestart
+	xrayOnly := needRestart && (len(protocols) != 1 || !protocols[model.L2TP])
 	for protocol := range protocols {
 		switch protocol {
 		case model.L2TP:
@@ -3138,6 +3135,8 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 		default:
 			// Nothing to do: the account is already in the running core if the API
 			// call succeeded, and needRestart already says so if it did not.
+			// A native membership projected alongside L2TP can also be new.
+			xrayOnly = xrayOnly || protocols[model.L2TP]
 		}
 	}
 	if xrayOnly {

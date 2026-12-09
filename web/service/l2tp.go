@@ -7,7 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/mhsanaei/3x-ui/v2/backend"
 	"github.com/mhsanaei/3x-ui/v2/database"
@@ -25,6 +29,11 @@ type L2tpService struct {
 	radiusService  *RadiusService
 	radiusSecret   string
 }
+
+var (
+	l2tpClientChangesMu sync.Mutex
+	l2tpRetryClients    atomic.Bool
+)
 
 // l2tpSettings represents the L2TP-specific settings stored in the inbound's Settings JSON.
 type l2tpSettings struct {
@@ -75,7 +84,7 @@ func (s *L2tpService) GetL2tpInbounds() ([]*model.Inbound, error) {
 	return inbounds, err
 }
 
-func (s *L2tpService) parseSettings(inbound *model.Inbound) (*l2tpSettings, error) {
+func (*L2tpService) parseSettings(inbound *model.Inbound) (*l2tpSettings, error) {
 	settings := &l2tpSettings{}
 	err := json.Unmarshal([]byte(inbound.Settings), settings)
 	if err != nil {
@@ -94,6 +103,90 @@ func (o *l2tpSettings) effectiveRanges() []string {
 		return []string{o.IpRange}
 	}
 	return nil
+}
+
+func l2tpRanges(inbound *model.Inbound) []string {
+	settings, err := (&L2tpService{}).parseSettings(inbound)
+	if err != nil {
+		return nil
+	}
+	ranges := settings.rangesWithFallback(inbound.Id)
+	for i, entry := range ranges {
+		if canonical, ok := canonRange(entry); ok {
+			ranges[i] = canonical
+		}
+	}
+	return ranges
+}
+
+func (o *l2tpSettings) rangesWithFallback(inboundId int) []string {
+	ranges := o.effectiveRanges()
+	if len(ranges) == 0 {
+		return []string{defaultRange(fmt.Sprintf("10.0.%d", inboundId))}
+	}
+	return ranges
+}
+
+// CanApplyInboundClientChanges handles older clients that save the entire
+// inbound with a new clients list. Appending ranges preserves every old slot.
+func (s *L2tpService) CanApplyInboundClientChanges(before, after *model.Inbound) bool {
+	if before == nil || before.Protocol != model.L2TP || after.Protocol != model.L2TP ||
+		before.Port != after.Port || before.Listen != after.Listen || before.Enable != after.Enable {
+		return false
+	}
+	oldRanges, newRanges := l2tpRanges(before), l2tpRanges(after)
+	if len(oldRanges) == 0 || len(newRanges) < len(oldRanges) || !slices.Equal(oldRanges, newRanges[:len(oldRanges)]) {
+		return false
+	}
+	old, err := s.parseSettings(before)
+	if err != nil {
+		return false
+	}
+	next, err := s.parseSettings(after)
+	if err != nil {
+		return false
+	}
+	old.Clients, next.Clients = nil, nil
+	old.IpRanges, next.IpRanges = nil, nil
+	old.IpRange, next.IpRange = "", ""
+	// The gateway is derived from the first range, already checked above.
+	old.LocalIp, next.LocalIp = "", ""
+	return reflect.DeepEqual(old, next)
+}
+
+// ApplyClientChanges updates the data plane. xl2tpd keeps serving its PPP
+// sessions, and RADIUS reads credentials and allocates addresses from SQLite.
+func (s *L2tpService) ApplyClientChanges() error {
+	l2tpClientChangesMu.Lock()
+	defer l2tpClientChangesMu.Unlock()
+	err := s.applyClientChanges()
+	l2tpRetryClients.Store(err != nil)
+	return err
+}
+
+func (s *L2tpService) applyClientChanges() error {
+	inbounds, err := s.GetL2tpInbounds()
+	if err != nil || len(inbounds) == 0 {
+		return err
+	}
+	if _, err := autoExpandVpnRanges(string(model.L2TP)); err != nil {
+		return err
+	}
+	s.KillDisabledSessions()
+	if procMgr.IsRunning("xl2tpd") {
+		if err := s.nftService.ApplyNftRules(); err != nil {
+			return err
+		}
+	}
+	return (&XrayService{}).RefreshL2tpRouting()
+}
+
+func (s *L2tpService) RetryClientChanges() {
+	if l2tpRetryClients.Swap(false) {
+		if err := s.ApplyClientChanges(); err != nil {
+			logger.Warning("L2TP: retrying live client changes:", err)
+		}
+	}
 }
 
 // GetSubnetsForInbound returns every /24 prefix ("10.0.x") the inbound's client
@@ -184,10 +277,10 @@ func (s *L2tpService) GenerateAllConfigs() error {
 // GenerateXl2tpdConfig writes /etc/xl2tpd/xl2tpd.conf. xl2tpd is a single daemon
 // bound to one UDP port (1701) and serves only ONE effective LNS — two [lns …]
 // sections on the same port collide (the panel used to emit one per inbound, all
-// named "default", so only the last inbound worked). So ALL L2TP inbounds now share
-// a SINGLE [lns default]: every inbound's IP range is listed, and the actual
-// per-client IP is pinned by RADIUS (Framed-IP-Address), which resolves the account
-// to its own inbound's pool. A single shared PPP options file carries a
+// named "default", so only the last inbound worked). All L2TP inbounds share a
+// single [lns default]. RADIUS assigns the peer IP (Framed-IP-Address) from the
+// account's own inbound, including ranges added while xl2tpd is running.
+// A single shared PPP options file carries a
 // protocol-level nas_identifier (see GeneratePPPOptions).
 func (s *L2tpService) GenerateXl2tpdConfig(inbounds []*model.Inbound) error {
 	// xl2tpd.conf is the DISTRO's file on a host that already ran xl2tpd, and we
@@ -208,6 +301,7 @@ func (s *L2tpService) buildXl2tpdConfig(inbounds []*model.Inbound) string {
 	b.WriteString("[global]\n")
 	b.WriteString("port = 1701\n\n")
 	b.WriteString("[lns default]\n")
+	b.WriteString("assign ip = no\n")
 
 	// The PPP gateway (local ip) is the first inbound's first range .1; per-link /32
 	// point-to-point addressing means one gateway serves every client /24.
@@ -219,21 +313,12 @@ func (s *L2tpService) buildXl2tpdConfig(inbounds []*model.Inbound) string {
 			continue
 		}
 
-		ranges := settings.effectiveRanges()
-		if len(ranges) == 0 {
-			subnet := s.GetSubnetForInbound(inbound)
-			ranges = []string{defaultRange(subnet)}
+		localIp = settings.LocalIp
+		if start, _, ok := parseRange(settings.rangesWithFallback(inbound.Id)[0]); ok {
+			localIp = fmt.Sprintf("%d.%d.%d.1", start[0], start[1], start[2])
 		}
-		// xl2tpd accepts multiple `ip range` lines; each range's client IP is then
-		// pinned deterministically by RADIUS (Framed-IP-Address).
-		for _, r := range ranges {
-			b.WriteString(fmt.Sprintf("ip range = %s\n", r))
-		}
-		if localIp == "" {
-			localIp = settings.LocalIp
-			if start, _, ok := parseRange(ranges[0]); ok {
-				localIp = fmt.Sprintf("%d.%d.%d.1", start[0], start[1], start[2])
-			}
+		if localIp != "" {
+			break
 		}
 	}
 	if localIp == "" {
@@ -889,33 +974,40 @@ func (s *L2tpService) InitL2tp() {
 	}
 }
 
-// KillDisabledSessions kills active PPP sessions for clients that are no longer
-// allowed to connect (disabled in settings or disabled in client_traffics).
-// Uses RADIUS session data to find active sessions.
+// KillDisabledSessions removes sessions whose account can no longer dial the
+// serving inbound, including accounts removed by a full inbound update.
 func (s *L2tpService) KillDisabledSessions() {
+	radius := s.radiusService
+	if radius == nil {
+		radius = runningRadius
+	}
+	if radius == nil {
+		return
+	}
 	inbounds, err := s.GetL2tpInbounds()
 	if err != nil {
 		return
 	}
 	disabledEmails := s.getDisabledEmails()
-
-	// Collect emails of clients that should NOT be active
-	disabled := make(map[string]bool)
+	allowed := map[int]map[string]bool{0: {}}
 	for _, inbound := range inbounds {
-		settings, err := s.parseSettings(inbound)
-		if err != nil {
+		if !inbound.Enable {
 			continue
 		}
+		settings, err := s.parseSettings(inbound)
+		if err != nil {
+			return // An unreadable row must not evict live sessions.
+		}
+		emails := make(map[string]bool)
 		for _, client := range settings.Clients {
-			if !client.Enable || disabledEmails[client.Email] {
-				disabled[client.Email] = true
+			if client.Enable && !disabledEmails[client.Email] {
+				emails[client.Email] = true
+				allowed[0][client.Email] = true
 			}
 		}
+		allowed[inbound.Id] = emails
 	}
-
-	if len(disabled) > 0 && s.radiusService != nil {
-		s.radiusService.KillSessionsByEmail("l2tp", disabled)
-	}
+	radius.killInactiveL2tpSessions(allowed)
 }
 
 // DisableClients enforces limits for the given client emails by killing their active PPP sessions.

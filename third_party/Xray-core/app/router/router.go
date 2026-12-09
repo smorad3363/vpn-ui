@@ -2,6 +2,8 @@ package router
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/xtls/xray-core/common"
@@ -12,6 +14,7 @@ import (
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/features/routing"
 	routing_dns "github.com/xtls/xray-core/features/routing/dns"
+	"google.golang.org/protobuf/proto"
 )
 
 // Router is an implementation of routing.Router.
@@ -19,6 +22,7 @@ type Router struct {
 	domainStrategy Config_DomainStrategy
 	rules          []*Rule
 	balancers      map[string]*Balancer
+	balancerRules  map[string]*BalancingRule
 	dns            dns.Client
 
 	ctx        context.Context
@@ -37,58 +41,11 @@ type Route struct {
 
 // Init initializes the Router.
 func (r *Router) Init(ctx context.Context, config *Config, d dns.Client, ohm outbound.Manager, dispatcher routing.Dispatcher) error {
-	r.domainStrategy = config.DomainStrategy
 	r.dns = d
 	r.ctx = ctx
 	r.ohm = ohm
 	r.dispatcher = dispatcher
-
-	r.balancers = make(map[string]*Balancer, len(config.BalancingRule))
-	for _, rule := range config.BalancingRule {
-		balancer, err := rule.Build(ohm, dispatcher)
-		if err != nil {
-			return err
-		}
-		balancer.InjectContext(ctx)
-		r.balancers[rule.Tag] = balancer
-	}
-
-	r.rules = make([]*Rule, 0, len(config.Rule))
-	for _, rule := range config.Rule {
-		cond, err := rule.BuildCondition()
-		if err != nil {
-			r.closeWebhooks()
-			return err
-		}
-		rr := &Rule{
-			Condition: cond,
-			Tag:       rule.GetTag(),
-			RuleTag:   rule.GetRuleTag(),
-		}
-		if wh := rule.GetWebhook(); wh != nil {
-			notifier, err := NewWebhookNotifier(wh)
-			if err != nil {
-				r.closeWebhooks()
-				return err
-			}
-			rr.Webhook = notifier
-		}
-		btag := rule.GetBalancingTag()
-		if len(btag) > 0 {
-			brule, found := r.balancers[btag]
-			if !found {
-				if rr.Webhook != nil {
-					rr.Webhook.Close()
-				}
-				r.closeWebhooks()
-				return errors.New("balancer ", btag, " not found")
-			}
-			rr.Balancer = brule
-		}
-		r.rules = append(r.rules, rr)
-	}
-
-	return nil
+	return r.ReloadRules(config, false)
 }
 
 // PickRoute implements routing.Router.
@@ -123,87 +80,94 @@ func (r *Router) AddRule(config *serial.TypedMessage, shouldAppend bool) error {
 
 func (r *Router) ReloadRules(config *Config, shouldAppend bool) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	retired, err := r.reloadRules(config, shouldAppend)
+	r.mu.Unlock()
+	closeRuleWebhooks(retired)
+	return err
+}
 
-	if !shouldAppend {
-		for _, rule := range r.rules {
-			if rule.Webhook != nil {
-				rule.Webhook.Close()
-			}
-		}
-		r.balancers = make(map[string]*Balancer, len(config.BalancingRule))
-		r.rules = make([]*Rule, 0, len(config.Rule))
+// Construct the next table before publishing it. A bad rule, including one
+// late in the list, must leave the previous table and API route intact.
+func (r *Router) reloadRules(config *Config, shouldAppend bool) ([]*Rule, error) {
+	balancers := make(map[string]*Balancer, len(config.BalancingRule))
+	balancerRules := make(map[string]*BalancingRule, len(config.BalancingRule))
+	var rules []*Rule
+	if shouldAppend {
+		maps.Copy(balancers, r.balancers)
+		maps.Copy(balancerRules, r.balancerRules)
+		rules = slices.Clone(r.rules)
 	}
-	for _, rule := range config.BalancingRule {
-		_, found := r.balancers[rule.Tag]
-		if found {
-			return errors.New("duplicate balancer tag")
+	for _, spec := range config.BalancingRule {
+		if _, duplicate := balancers[spec.Tag]; duplicate {
+			return nil, errors.New("duplicate balancer tag ", spec.Tag)
 		}
-		balancer, err := rule.Build(r.ohm, r.dispatcher)
-		if err != nil {
-			return err
-		}
-		balancer.InjectContext(r.ctx)
-		r.balancers[rule.Tag] = balancer
-	}
-
-	startIdx := len(r.rules)
-	closeNewWebhooks := func() {
-		for i := startIdx; i < len(r.rules); i++ {
-			if r.rules[i].Webhook != nil {
-				r.rules[i].Webhook.Close()
-			}
-		}
-		r.rules = r.rules[:startIdx]
-	}
-
-	for _, rule := range config.Rule {
-		if r.RuleExists(rule.GetRuleTag()) {
-			closeNewWebhooks()
-			return errors.New("duplicate ruleTag ", rule.GetRuleTag())
-		}
-		cond, err := rule.BuildCondition()
-		if err != nil {
-			closeNewWebhooks()
-			return err
-		}
-		rr := &Rule{
-			Condition: cond,
-			Tag:       rule.GetTag(),
-			RuleTag:   rule.GetRuleTag(),
-		}
-		if wh := rule.GetWebhook(); wh != nil {
-			notifier, err := NewWebhookNotifier(wh)
+		balancer := r.balancers[spec.Tag]
+		if balancer == nil || !proto.Equal(r.balancerRules[spec.Tag], spec) {
+			var err error
+			balancer, err = spec.Build(r.ohm, r.dispatcher)
 			if err != nil {
-				closeNewWebhooks()
-				return err
+				return nil, err
 			}
-			rr.Webhook = notifier
+			balancer.InjectContext(r.ctx)
 		}
-		btag := rule.GetBalancingTag()
-		if len(btag) > 0 {
-			brule, found := r.balancers[btag]
-			if !found {
-				if rr.Webhook != nil {
-					rr.Webhook.Close()
-				}
-				closeNewWebhooks()
-				return errors.New("balancer ", btag, " not found")
-			}
-			rr.Balancer = brule
-		}
-		r.rules = append(r.rules, rr)
+		balancers[spec.Tag] = balancer
+		balancerRules[spec.Tag] = spec
 	}
 
-	return nil
+	// A replacement has the same rule-tag semantics as a startup config. In
+	// particular, the panel can derive a source-IP match and a native user
+	// match with the same tag from one operator rule.
+	tags := make(map[string]bool)
+	for _, rule := range rules {
+		tags[rule.RuleTag] = true
+	}
+	start := len(rules)
+	for _, spec := range config.Rule {
+		tag := spec.GetRuleTag()
+		if shouldAppend && tag != "" && tags[tag] {
+			return rules[start:], errors.New("duplicate ruleTag ", tag)
+		}
+		condition, err := spec.BuildCondition()
+		if err != nil {
+			return rules[start:], err
+		}
+		balancingTag := spec.GetBalancingTag()
+		balancer := balancers[balancingTag]
+		if balancingTag != "" && balancer == nil {
+			return rules[start:], errors.New("balancer ", balancingTag, " not found")
+		}
+		webhook, err := NewWebhookNotifier(spec.GetWebhook())
+		if err != nil {
+			return rules[start:], err
+		}
+		rules = append(rules, &Rule{
+			Condition: condition,
+			Tag:       spec.GetTag(),
+			RuleTag:   tag,
+			Balancer:  balancer,
+			Webhook:   webhook,
+		})
+		tags[tag] = true
+	}
+
+	var retired []*Rule
+	if !shouldAppend {
+		retired = r.rules
+		r.domainStrategy = config.DomainStrategy
+	}
+	r.rules, r.balancers, r.balancerRules = rules, balancers, balancerRules
+	return retired, nil
 }
 
 func (r *Router) RuleExists(tag string) bool {
-	if tag != "" {
-		for _, rule := range r.rules {
-			if rule.RuleTag == tag {
-				return true
-			}
+	if tag == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, rule := range r.rules {
+		if rule.RuleTag == tag {
+			return true
 		}
 	}
 	return false
@@ -245,29 +209,35 @@ func (r *Router) ListRule() []routing.Route {
 }
 
 func (r *Router) pickRouteInternal(ctx routing.Context) (*Rule, routing.Context, error) {
+	// Keep the snapshot immutable after releasing the lock. DNS lookups can
+	// re-enter the router, so lookups cannot hold the table lock.
+	r.mu.Lock()
+	rules, strategy := r.rules, r.domainStrategy
+	r.mu.Unlock()
+
 	// SkipDNSResolve is set from DNS module.
 	// the DOH remote server maybe a domain name,
 	// this prevents cycle resolving dead loop
 	skipDNSResolve := ctx.GetSkipDNSResolve()
 
-	if r.domainStrategy == Config_IpOnDemand && !skipDNSResolve {
+	if strategy == Config_IpOnDemand && !skipDNSResolve {
 		ctx = routing_dns.ContextWithDNSClient(ctx, r.dns)
 	}
 
-	for _, rule := range r.rules {
+	for _, rule := range rules {
 		if rule.Apply(ctx) {
 			return rule, ctx, nil
 		}
 	}
 
-	if r.domainStrategy != Config_IpIfNonMatch || len(ctx.GetTargetDomain()) == 0 || skipDNSResolve {
+	if strategy != Config_IpIfNonMatch || len(ctx.GetTargetDomain()) == 0 || skipDNSResolve {
 		return nil, ctx, common.ErrNoClue
 	}
 
 	ctx = routing_dns.ContextWithDNSClient(ctx, r.dns)
 
 	// Try applying rules again if we have IPs.
-	for _, rule := range r.rules {
+	for _, rule := range rules {
 		if rule.Apply(ctx) {
 			return rule, ctx, nil
 		}
@@ -282,8 +252,8 @@ func (r *Router) Start() error {
 }
 
 // closeWebhooks closes all webhook notifiers in the current rule set.
-func (r *Router) closeWebhooks() {
-	for _, rule := range r.rules {
+func closeRuleWebhooks(rules []*Rule) {
+	for _, rule := range rules {
 		if rule.Webhook != nil {
 			rule.Webhook.Close()
 		}
@@ -294,7 +264,7 @@ func (r *Router) closeWebhooks() {
 func (r *Router) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.closeWebhooks()
+	closeRuleWebhooks(r.rules)
 	return nil
 }
 
