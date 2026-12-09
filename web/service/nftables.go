@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
@@ -17,6 +18,8 @@ import (
 )
 
 const nftConfigFile = "/etc/stargate-ui/vpn.nft"
+
+var vpnNftApplyMu sync.Mutex
 
 // vpnAddrSpace is the covering /13 (10.0.0.0-10.7.255.255) for the protocol /16s
 // VPN clients live in (10.0 L2TP, 10.1 PPTP, 10.2/10.3 OpenVPN, 10.4 OpenConnect —
@@ -498,6 +501,9 @@ func writeCrossInboundRules(b *strings.Builder, nets []vpnNet) {
 // Accounting chains (<proto>_acct_in / <proto>_acct_out) are NEVER flushed: their dynamic
 // per-client rules survive across regenerations.
 func (s *NftService) ApplyNftRules() error {
+	vpnNftApplyMu.Lock()
+	defer vpnNftApplyMu.Unlock()
+
 	l2tp := L2tpService{}
 	pptp := PptpService{}
 	ovpn := OpenVpnService{}

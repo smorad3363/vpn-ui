@@ -2,8 +2,10 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -357,31 +359,58 @@ func NormalizeVpnRanges(inbound *model.Inbound, excludeId int) error {
 // Returns true if any inbound's ranges were expanded/changed and persisted — the
 // caller must then reload the daemon so the new range takes effect.
 func AutoExpandVpnRanges(protocol string) bool {
+	expanded, err := autoExpandVpnRanges(protocol)
+	if err != nil {
+		logger.Warning("VPN range auto-expand:", err)
+	}
+	return len(expanded) != 0
+}
+
+func autoExpandVpnRanges(protocol string) ([]int, error) {
 	db := database.GetDB()
 	if db == nil {
-		return false
+		return nil, nil
 	}
 	var inbounds []*model.Inbound
 	if err := db.Where("protocol = ?", protocol).Find(&inbounds).Error; err != nil {
-		return false
+		return nil, err
 	}
-	expanded := false
+	var expanded []int
+	var failures error
 	for _, ib := range inbounds {
 		before := ib.Settings
+		old := *ib
 		if err := normalizeRanges(ib, ib.Id); err != nil {
 			logger.Warningf("range auto-expand skipped for inbound %d: %v", ib.Id, err)
 			continue
 		}
 		if ib.Settings != before {
-			if err := db.Model(&model.Inbound{}).Where("id = ?", ib.Id).Update("settings", ib.Settings).Error; err != nil {
-				logger.Warningf("range auto-expand persist failed for inbound %d: %v", ib.Id, err)
-			} else {
-				expanded = true
-				logger.Infof("VPN ranges auto-expanded for inbound %d", ib.Id)
+			switch ib.Protocol {
+			case model.L2TP:
+				if slices.Equal(l2tpRanges(&old), l2tpRanges(ib)) {
+					continue
+				}
+			case model.OPENVPN:
+				if sameOpenVpnPool(&old, ib) {
+					continue
+				}
 			}
+			// This is an update of the range fields in a clients-bearing blob. If
+			// another request saved a newer blob, reconcile from that one next time.
+			result := db.Model(&model.Inbound{}).Where("id = ? AND settings = ?", ib.Id, before).Update("settings", ib.Settings)
+			if result.Error != nil {
+				failures = errors.Join(failures, fmt.Errorf("persist ranges for inbound %d: %w", ib.Id, result.Error))
+				continue
+			}
+			if result.RowsAffected == 0 {
+				failures = errors.Join(failures, fmt.Errorf("inbound %d changed during range reconciliation", ib.Id))
+				continue
+			}
+			expanded = append(expanded, ib.Id)
+			logger.Infof("VPN ranges auto-expanded for inbound %d", ib.Id)
 		}
 	}
-	return expanded
+	return expanded, failures
 }
 
 // normalizeRanges validates, assigns, and auto-expands an inbound's IP ranges,
@@ -419,6 +448,14 @@ func normalizeRanges(inbound *model.Inbound, excludeId int) error {
 	}
 	userLimit := decodeUserLimit(raw)
 	used := usedVpnSubnets(excludeId)
+	// Older L2TP rows can omit both range fields. xl2tpd and RADIUS still
+	// serve their ID-derived range, which must stay first during expansion.
+	if proto == string(model.L2TP) && len(ranges) == 0 && inbound.Id > 0 && inbound.Id <= 254 {
+		legacy := fmt.Sprintf("10.0.%d", inbound.Id)
+		if !used[legacy] {
+			ranges = []string{defaultRange(legacy)}
+		}
+	}
 
 	var normalized []string
 	var err error

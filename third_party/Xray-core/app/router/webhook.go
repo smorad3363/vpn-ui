@@ -87,6 +87,7 @@ type WebhookNotifier struct {
 	client        *http.Client
 	seen          sync.Map
 	done          chan struct{}
+	mu            sync.Mutex
 	wg            sync.WaitGroup
 	closeOnce     sync.Once
 }
@@ -142,13 +143,15 @@ func (h *WebhookNotifier) Fire(ctx routing.Context, outboundTag string) {
 		return
 	}
 
-	h.wg.Add(1)
+	h.mu.Lock()
 	select {
 	case <-h.done:
-		h.wg.Done()
+		h.mu.Unlock()
 		return
 	default:
 	}
+	h.wg.Add(1)
+	h.mu.Unlock()
 	go func() {
 		defer h.wg.Done()
 		h.post(ev)
@@ -279,7 +282,9 @@ func (h *WebhookNotifier) cleanupLoop() {
 
 func (h *WebhookNotifier) Close() error {
 	h.closeOnce.Do(func() {
+		h.mu.Lock()
 		close(h.done)
+		h.mu.Unlock()
 	})
 	h.wg.Wait()
 	h.client.CloseIdleConnections()

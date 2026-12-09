@@ -2,6 +2,7 @@ package xray
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -231,6 +232,32 @@ func (p *Process) GetAPIPort() int {
 // GetConfig returns the configuration used by the Xray process.
 func (p *Process) GetConfig() *Config {
 	return p.config
+}
+
+// ReloadRouting uses the running core's own config parser, including its
+// supported routing fields and geodata. The caller serializes it with Start
+// and Stop, so the recorded config always describes the current process.
+func (p *Process) ReloadRouting(routing []byte) error {
+	port := p.GetAPIPort()
+	if port <= 0 || port > 65535 {
+		return fmt.Errorf("invalid Xray routing API port: %d", port)
+	}
+	payload, err := json.Marshal(struct {
+		Routing json.RawMessage `json:"routing"`
+	}{Routing: routing})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, GetBinaryPath(), "api", "adrules",
+		fmt.Sprintf("--server=127.0.0.1:%d", port), "--timeout=8", "stdin:")
+	cmd.Stdin = bytes.NewReader(payload)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("reload Xray routing: %w: %s", err, bytes.TrimSpace(output))
+	}
+	p.config.RouterConfig = bytes.Clone(routing)
+	return nil
 }
 
 // GetOnlineClients returns the list of online clients for the Xray process.

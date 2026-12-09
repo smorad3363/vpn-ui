@@ -2,7 +2,12 @@ name: Verify panel and build release
 on:
   push:
     branches:
-      - fix/openvpn-inline-auth
+      - codex/vpn-ui-1.10.0
+      - release/v1.10.0-rc.8
+      - release/v1.10.0-rc.8-ui.4
+      - release/v1.10.0-rc.8-ui.5
+      - release/v1.10.0-rc.8-ui.5-ovpn.1
+      - release/v1.10.0-rc.8-ui.5-udp.1
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -149,7 +154,7 @@ jobs:
           path: build/out/stargate-ui-amd64
           if-no-files-found: error
   candidate:
-    if: github.ref == 'refs/heads/fix/openvpn-inline-auth' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (github.ref == 'refs/heads/release/v1.10.0-rc.8' || startsWith(github.ref, 'refs/heads/release/v1.10.0-rc.8-ui.')) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -166,21 +171,65 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
-          test "$VERSION" = "v1.10.0-rc.8-ui.3-ovpn.2"
+          test "${GITHUB_REF_NAME#release/}" = "$VERSION"
           test -s build/out/stargate-ui-amd64
           (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
           notes="$RUNNER_TEMP/release-notes.md"
-          cat >"$notes" <<'NOTES'
-          - Experimental personal OpenVPN profiles carry the selected account's inline credentials.
-          - Existing generic profiles, API paths and response envelopes are preserved.
-          - Test-only release; main and the standard installer remain unchanged.
-
-          ### Test installation or upgrade on Linux amd64
-
-          ```bash
-          curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/fix/openvpn-inline-auth/deploy.sh | sudo bash
-          ```
+          install_ref=main
+          if [[ "$VERSION" == v1.10.0-rc.8-ui.5* ]]; then
+            cat >"$notes" <<'NOTES'
+          - Adding L2TP and OpenVPN accounts applies their addresses and Xray routes live.
+          - OpenVPN keeps active leases when adding accounts to an existing address pool.
+          - Existing bot login and legacy HTTP API responses are covered by compatibility tests.
           NOTES
-          printf '\nBuilt from %s. Live reconnection and the private bot were not exercised by CI.\n' "$GITHUB_SHA" >>"$notes"
+            case "$VERSION" in
+              *-ovpn.1)
+                install_ref=fix/openvpn-inline-auth
+                echo '- Preview of personal OpenVPN profiles with inline credentials.' >>"$notes"
+                ;;
+              *-udp.1)
+                install_ref=fix/openvpn-panel-only-udp
+                echo '- Preview of opt-in OpenVPN UDP in the panel.' >>"$notes"
+                ;;
+            esac
+          elif [[ "$VERSION" == v1.10.0-rc.8-ui.4 ]]; then
+            cat >"$notes" <<'NOTES'
+          - Adding an L2TP account updates IP assignment and Xray routing while existing sessions stay connected.
+          - The legacy add-client and inbound-update HTTP endpoints keep their existing contract.
+          NOTES
+          else
+            cat >"$notes" <<'NOTES'
+          - Restore one Telegram backup ZIP or all numbered parts and their manifest from panel settings.
+          - OpenVPN inbounds use TCP on their configured port, including after an upgrade or backup restore.
+          - Subscriber pages and the file API supply the OpenVPN profile without the synthetic Trojan entry.
+          NOTES
+          fi
+
+          printf '\n### Install or upgrade on Linux amd64\n\n```bash\ncurl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/%s/deploy.sh | sudo bash\n```\n' "$install_ref" >>"$notes"
+          printf '\nBuilt from %s. HTTP compatibility was tested using the legacy API contract.\n' "$GITHUB_SHA" >>"$notes"
           gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" \
             --title "$VERSION" --prerelease --latest=false --notes-file "$notes"
+
+      - name: Promote verified release to standard installer
+        if: github.ref == 'refs/heads/release/v1.10.0-rc.8'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=v1.10.0-rc.8
+          gh release view "$VERSION" --json assets,targetCommitish --jq '.targetCommitish' | grep -Fx "$GITHUB_SHA"
+          gh release view "$VERSION" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets"
+          grep -Fx stargate-ui-amd64 "$RUNNER_TEMP/release-assets"
+          grep -Fx SHA256SUMS "$RUNNER_TEMP/release-assets"
+          git fetch origin refs/heads/main:refs/remotes/origin/main
+          git switch --detach origin/main
+          # Never overwrite concurrent installer changes or downgrade a newer release.
+          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.7}"' deploy.sh
+          git show "$GITHUB_SHA:deploy.sh" > deploy.sh
+          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8}"' deploy.sh
+          bash -n deploy.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy.sh
+          git commit -m "Promote verified RC8 to standard installer"
+          git push origin HEAD:refs/heads/main
