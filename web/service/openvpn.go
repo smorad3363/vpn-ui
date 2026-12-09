@@ -516,7 +516,7 @@ func (s *OpenVpnService) generateServerConfigs(inbound *model.Inbound, preserveL
 		"tcp": settings.tcpListenPort(inbound.Port),
 	}
 	enabled := map[string]bool{
-		"udp": settings.udpEnabled(),
+		"udp": panelOpenVPNUDPEnabled(inbound.Id),
 		"tcp": settings.tcpEnabled(),
 	}
 
@@ -895,7 +895,7 @@ func (s *OpenVpnService) RestartServices() error {
 		}
 		dir := s.configDir(inbound.Id)
 		for _, proto := range []string{"udp", "tcp"} {
-			on := inbound.Enable && (proto == "udp" && settings.udpEnabled() || proto == "tcp" && settings.tcpEnabled())
+			on := inbound.Enable && (proto == "udp" && panelOpenVPNUDPEnabled(inbound.Id) || proto == "tcp" && settings.tcpEnabled())
 			name := ovpnProcName(inbound.Id, proto)
 			if !on {
 				continue
@@ -934,6 +934,14 @@ func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto stri
 }
 
 func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, proto, panelHost, email string) (string, error) {
+	// Keep the legacy API and subscription renderer strictly TCP-only.
+	if proto != "tcp" {
+		return "", fmt.Errorf("OpenVPN client profiles use TCP")
+	}
+	return s.renderClientConfig(inbound, proto, panelHost, email)
+}
+
+func (s *OpenVpnService) renderClientConfig(inbound *model.Inbound, proto, panelHost, email string) (string, error) {
 	settings, err := s.parseSettings(inbound)
 	if err != nil {
 		return "", err
@@ -952,12 +960,15 @@ func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, 
 		tcContent = ""
 	}
 
-	if proto != "tcp" {
-		return "", fmt.Errorf("OpenVPN client profiles use TCP")
+	if proto != "tcp" && proto != "udp" {
+		return "", fmt.Errorf("Unsupported OpenVPN transport")
 	}
 
 	port := settings.tcpListenPort(inbound.Port)
-	protoStr := "tcp"
+	protoStr := proto
+	if proto == "udp" {
+		port = inbound.Port
+	}
 
 	// External proxy entries override the auto-detected server address; each
 	// becomes a `remote` line (OpenVPN tries them in order). An entry without a

@@ -271,7 +271,8 @@ const AccountExport = {
       && !value.trimStart().toLowerCase().startsWith('</auth-user-pass'))) {
       throw new Error('Cannot embed the credentials for this OpenVPN account');
     }
-    const { data, headers } = await axios.get(base + inboundId + '/ovpn/' + transport, { params: { email } });
+    const profilePath = transport === 'udp' ? '/panel/openvpn/' + inboundId + '/udp' : base + inboundId + '/ovpn/' + transport;
+    const { data, headers } = await axios.get(profilePath, { params: { email } });
     if (!headers['content-type']?.startsWith('application/x-openvpn-profile')
       || typeof data !== 'string' || !/^auth-user-pass$/m.test(data)) {
       throw new Error(data?.msg || 'OpenVPN profile unavailable');

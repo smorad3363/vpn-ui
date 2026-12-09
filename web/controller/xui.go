@@ -37,6 +37,11 @@ func (a *XUIController) initRouter(g *gin.RouterGroup) {
 	// blindly back to this route, which is what used to make gating it impossible.
 	g.GET("/", requireOverviewAccess(), a.index)
 	g.GET("/inbounds", requirePerm(model.PermAccessInbounds), a.inbounds)
+	// Browser-session routes only; the existing /panel/api group is unchanged.
+	ovpnPanel := &InboundController{}
+	g.GET("/openvpn/:id/udp", requirePerm(model.PermAccessInbounds), requireInboundAccess(), ovpnPanel.downloadPanelOpenVPNUDP)
+	g.GET("/openvpn/:id/udp/status", requireSuperAdmin(), ovpnPanel.panelOpenVPNUDPStatus)
+	g.POST("/openvpn/:id/udp/status", requireSuperAdmin(), ovpnPanel.setPanelOpenVPNUDP)
 	// The account-centric view of the same data the Inbounds page shows, so it
 	// takes the same claim.
 	g.GET("/clients", requirePerm(model.PermAccessInbounds), a.clients)
