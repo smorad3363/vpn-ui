@@ -53,7 +53,7 @@ warn() { printf '%swarning:%s %s\n' "$B$YELLOW" "$R" "$*" >&2; }
 die()  { printf '%serror:%s %s\n'   "$B$RED" "$R" "$*" >&2; exit 1; }
 hr()   { printf '%s%s%s\n' "$D" "$(printf '%.0s-' {1..60})" "$R"; }
 
-RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8-ui.5}"
+RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8-ui.6}"
 if [[ -n "$RELEASE_TAG" ]]; then
     [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$ ]] || die "Invalid VPNUI_RELEASE tag."
     RELEASE_URL="https://github.com/$REPO/releases/download/$RELEASE_TAG"

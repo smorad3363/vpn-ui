@@ -241,6 +241,9 @@ func (a *SUBController) subConfig(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", cfg.Filename))
+	if cfg.Protocol == "openvpn" {
+		c.Header("Cache-Control", "private, no-store")
+	}
 	c.Data(200, cfg.ContentType+"; charset=utf-8", []byte(cfg.Content))
 }
 

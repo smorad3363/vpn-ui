@@ -129,7 +129,7 @@ esac
         self.assertEqual((snapshot / "database").read_bytes(), self.original_db)
         self.assertEqual((snapshot / "binary").read_bytes(), self.original_bin)
         self.assertEqual(self.state.read_text().strip(), "active")
-        self.assertIn("release: v1.10.0-rc.8-ui.5", r.stdout)
+        self.assertIn("release: v1.10.0-rc.8-ui.6", r.stdout)
 
     def test_failed_upgrade_restores_previous_database_and_binary(self):
         r = self.deploy(fail=True)

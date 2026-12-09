@@ -69,9 +69,9 @@ func (s *SubService) ConfigFiles(subId string, host string) []SubConfigFile {
 				continue
 			}
 			for _, cfg := range s.inboundConfigFiles(inbound, client.Email, host) {
-				// An OpenVPN profile is per inbound, not per account (it carries no
-				// credentials, the client is prompted), so two accounts of one inbound
-				// sharing a subId would otherwise offer the same file twice.
+				// Preserve existing download keys and first-match semantics when
+				// multiple memberships share a subscription and inbound. The
+				// profile now includes the selected membership's credentials.
 				if seen[cfg.Key] {
 					continue
 				}

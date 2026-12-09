@@ -44,8 +44,14 @@ const transports = downloadComponent.computed.transports;
 const both = {toInbound:()=>({settings:{tcpEnable:true,udpEnable:true}})};
 assert.deepStrictEqual(transports.call({record:both,excludeTcp:true}),['udp']);
 assert.deepStrictEqual(transports.call({record:both,excludeTcp:false}),['udp','tcp']);
-assert.deepStrictEqual(transports.call({record,excludeTcp:true}),[]);
-assert.deepStrictEqual(transports.call({record,excludeTcp:false}),['tcp']);
+// The browser-only UDP download is independent of the public inbound flags.
+// A false/absent udpEnable remains the legacy TCP-only API advertisement;
+// the private endpoint enforces whether the UDP daemon is enabled.
+assert.deepStrictEqual(transports.call({record,excludeTcp:true}),['udp']);
+assert.deepStrictEqual(transports.call({record,excludeTcp:false}),['udp','tcp']);
+const legacyTcpOnly = {toInbound:()=>({settings:{tcpEnable:true,udpEnable:false}})};
+assert.deepStrictEqual(transports.call({record:legacyTcpOnly,excludeTcp:true}),['udp']);
+assert.deepStrictEqual(transports.call({record:legacyTcpOnly,excludeTcp:false}),['udp','tcp']);
 (async () => {
   await methods.quickConfig.call(ctx,row);
   assert.deepStrictEqual(downloaded,[1,'test','tcp']);

@@ -85,7 +85,7 @@
     computed: {
       transports() {
         const settings = this.record.toInbound().settings;
-        return ['udp', 'tcp'].filter(proto => settings[proto + 'Enable'] && !(proto === 'tcp' && this.excludeTcp));
+        return ['udp', 'tcp'].filter(proto => (proto === 'udp' || settings.tcpEnable) && !(proto === 'tcp' && this.excludeTcp));
       },
     },
     methods: {

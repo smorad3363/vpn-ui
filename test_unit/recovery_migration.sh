@@ -5,7 +5,7 @@ test "${GITHUB_ACTIONS:-}" = true
 root="$(pwd)"
 tmp="$(mktemp -d)"
 cleanup() {
-  for pid_file in "$tmp/client.pid" "$tmp/new-client.pid"; do
+  for pid_file in "$tmp/client.pid" "$tmp/new-client.pid" "$tmp/udp-client.pid"; do
     if sudo test -f "$pid_file"; then sudo kill "$(sudo cat "$pid_file")" || true; fi
   done
   sudo systemctl stop stargate-ui || true
@@ -92,3 +92,25 @@ test "$openvpn_pid" = "$(pgrep -P "$main_pid" -f "openvpn.*server-$inbound/serve
 test "$xray_pid" = "$(pgrep -P "$main_pid" -f 'xray-linux-amd64 -c ')"
 test "$(sudo grep -c 'Initialization Sequence Completed' "$tmp/client.log")" = 1
 echo 'Both OpenVPN clients are connected to the original OpenVPN and Xray processes.'
+
+# The merged panel-only UDP path must produce a usable personal profile while
+# existing API consumers still receive a generic TCP profile and no UDP profile.
+udp="${panel}panel/openvpn/$inbound/udp"
+curl -fsS --max-time 10 -b "$tmp/cookies" -H 'X-Requested-With: XMLHttpRequest' \
+  --data 'enable=true' "$udp/status" | jq -e '.success'
+curl -fsS --max-time 10 -b "$tmp/cookies" -H 'X-Requested-With: XMLHttpRequest' \
+  "$api/$inbound/ovpn/udp" | jq -e '.success == false'
+curl -fsS --max-time 10 -b "$tmp/cookies" -H 'X-Requested-With: XMLHttpRequest' \
+  "$api/$inbound/ovpn/tcp" -o "$tmp/generic.ovpn"
+grep -Fxq 'auth-user-pass' "$tmp/generic.ovpn"
+curl -fsS --max-time 20 -b "$tmp/cookies" -H 'X-Requested-With: XMLHttpRequest' \
+  --data-urlencode "id=$inbound" \
+  --data-urlencode 'settings={"clients":[{"id":"migration-udp","password":"fixture-udp","email":"migration-udp","enable":true}]}' \
+  "$api/addClient" | jq -e '.success'
+curl -fsS --max-time 10 -b "$tmp/cookies" -H 'X-Requested-With: XMLHttpRequest' \
+  "$udp?email=migration-udp" -o "$tmp/udp.ovpn"
+grep -Fxq 'proto udp' "$tmp/udp.ovpn"
+grep -Fxq '<auth-user-pass>' "$tmp/udp.ovpn"
+connect_profile "$tmp/udp.ovpn" "$tmp/udp-client.log" "$tmp/udp-client.pid"
+test "$openvpn_pid" = "$(pgrep -P "$main_pid" -f "openvpn.*server-$inbound/server-tcp.conf")"
+echo 'The panel-only UDP profile connects with its inline credentials and the original TCP daemon remains running.'

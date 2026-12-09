@@ -258,8 +258,8 @@ const AccountExport = {
     return cards;
   },
 
-  // Keep the generic download and subscription contracts intact. The UI combines
-  // the existing profile with the current, caller-visible membership on demand.
+  // Accept a server-rendered personal profile, or embed the caller-visible
+  // credentials locally when talking to an older server with a generic profile.
   async downloadOpenvpn(inboundId, email, transport) {
     if (!email || !['udp', 'tcp'].includes(transport)) throw new Error('Invalid OpenVPN membership');
     const base = '/panel/api/inbounds/';
@@ -271,13 +271,23 @@ const AccountExport = {
       && !value.trimStart().toLowerCase().startsWith('</auth-user-pass'))) {
       throw new Error('Cannot embed the credentials for this OpenVPN account');
     }
-    const { data, headers } = await axios.get(base + inboundId + '/ovpn/' + transport, { params: { email } });
+    const profilePath = transport === 'udp' ? '/panel/openvpn/' + inboundId + '/udp' : base + inboundId + '/ovpn/' + transport;
+    const { data, headers } = await axios.get(profilePath, { params: { email } });
     if (!headers['content-type']?.startsWith('application/x-openvpn-profile')
-      || typeof data !== 'string' || !/^auth-user-pass$/m.test(data)) {
+      || typeof data !== 'string') {
       throw new Error(data?.msg || 'OpenVPN profile unavailable');
     }
-    const content = data.replace(/^auth-user-pass$/m,
-      () => ['<auth-user-pass>', client.id, client.password, '</auth-user-pass>'].join('\n'));
+    const block = ['<auth-user-pass>', client.id, client.password, '</auth-user-pass>'].join('\n');
+    const inline = data.match(/^<auth-user-pass>\n[\s\S]*?^<\/auth-user-pass>$/gm) || [];
+    const prompts = data.match(/^auth-user-pass$/gm) || [];
+    let content;
+    if (inline.length === 1 && inline[0] === block && prompts.length === 0) {
+      content = data;
+    } else if (inline.length === 0 && prompts.length === 1) {
+      content = data.replace(/^auth-user-pass$/m, () => block);
+    } else {
+      throw new Error('OpenVPN profile does not match the selected account');
+    }
     const name = client.id.replace(/[^a-zA-Z0-9._-]/g, '_');
     FileManager.downloadTextFile(content, name + '-' + inboundId + '-' + transport + '.ovpn',
       { type: 'application/x-openvpn-profile' });

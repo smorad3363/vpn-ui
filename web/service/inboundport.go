@@ -68,7 +68,11 @@ func inboundPortClaims(inbound *model.Inbound) []portClaim {
 		if port < 1 || port > 65535 {
 			return nil
 		}
-		return []portClaim{{port: port, network: "tcp", label: "TCP"}}
+		claims := []portClaim{{port: port, network: "tcp", label: "TCP"}}
+		if panelOpenVPNUDPEnabled(inbound.Id) {
+			claims = append(claims, portClaim{port: inbound.Port, network: "udp", label: "Panel UDP"})
+		}
+		return claims
 
 	case model.WGC, model.AWG, model.WireGuard, model.TUIC, model.Hysteria, model.Hysteria2:
 		return []portClaim{{port: inbound.Port, network: "udp"}}

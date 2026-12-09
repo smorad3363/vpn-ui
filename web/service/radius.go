@@ -1845,7 +1845,7 @@ func BuildVpnEmailToIPMap() map[string][]string {
 		if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
 			continue
 		}
-		udpOn := settings.udpEnabled()
+		udpOn := panelOpenVPNUDPEnabled(inbound.Id)
 		tcpOn := settings.tcpEnabled()
 		k := effectiveUserLimit(settings.UserLimit)
 		var udpNet, tcpNet net.IP

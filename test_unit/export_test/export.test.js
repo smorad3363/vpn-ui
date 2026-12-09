@@ -579,17 +579,24 @@ ok(AE._network({ protocol: "wg-c" }, {}) === "", "wg-c network suffix is empty")
 ok(AE._network({ protocol: "vless" }, { stream: { network: "tcp", isTls: true } }) === "tcp/TLS",
   "xray keeps its transport suffix");
 
-// Personal OpenVPN downloads must use the current membership and leave the API profile generic.
+// Personal OpenVPN downloads accept both older generic and current personal profiles.
 const members = [{ email: 'account-a', id: 'login-a', password: 'pass$&a' },
   { email: 'account-b', id: 'login-b', password: 'pass-b' }];
 const generic = 'client\nremote vpn.example 1195\nauth-user-pass\n<ca>\nexample\n</ca>\n';
 let profileError = false;
+let personalProfile = false;
+let wrongProfile = false;
+const requestedOpenvpnPaths = [];
 global.axios = { get: async (url, options) => {
   if (url === '/panel/api/inbounds/get/5') return { data: { success: true,
     obj: { protocol: 'openvpn', settings: JSON.stringify({ clients: members }) } } };
+  requestedOpenvpnPaths.push(url);
   if (!members.some(c => c.email === options.params.email)) throw new Error('unknown account');
   if (profileError) return { data: { msg: 'transport unavailable' }, headers: { 'content-type': 'application/json' } };
-  return { data: generic, headers: { 'content-type': 'application/x-openvpn-profile' } };
+  const member = wrongProfile ? members[1] : members.find(c => c.email === options.params.email);
+  const data = personalProfile ? generic.replace('auth-user-pass', () =>
+    ['<auth-user-pass>', member.id, member.password, '</auth-user-pass>'].join('\n')) : generic;
+  return { data, headers: { 'content-type': 'application/x-openvpn-profile' } };
 } };
 for (const [i, proto] of ['udp', 'tcp'].entries()) {
   await AE.downloadOpenvpn(5, members[i].email, proto);
@@ -598,6 +605,19 @@ for (const [i, proto] of ['udp', 'tcp'].entries()) {
     ['<auth-user-pass>', members[i].id, members[i].password, '</auth-user-pass>'].join('\n')),
     'profile preserves endpoint and certificate and embeds only the selected account');
 }
+ok(requestedOpenvpnPaths[0] === '/panel/openvpn/5/udp', 'UDP download stays on the browser-only path');
+ok(requestedOpenvpnPaths[1] === '/panel/api/inbounds/5/ovpn/tcp', 'TCP download keeps its existing API path');
+personalProfile = true;
+await AE.downloadOpenvpn(5, members[0].email, 'tcp');
+ok(txtCapture.content === generic.replace('auth-user-pass', () =>
+  ['<auth-user-pass>', members[0].id, members[0].password, '</auth-user-pass>'].join('\n')),
+  'personal server profile is downloaded unchanged');
+wrongProfile = true;
+txtCapture = null;
+try { await AE.downloadOpenvpn(5, members[0].email, 'tcp'); } catch (_) {}
+ok(txtCapture === null, 'reject a server profile belonging to another account');
+wrongProfile = false;
+personalProfile = false;
 for (const scenario of ['missing', 'error', 'newline', 'closing tag']) {
   txtCapture = null;
   profileError = scenario === 'error';

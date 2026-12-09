@@ -632,7 +632,7 @@ func (s *OpenVpnService) generateServerConfigs(inbound *model.Inbound, preserveL
 		"tcp": settings.tcpListenPort(inbound.Port),
 	}
 	enabled := map[string]bool{
-		"udp": settings.udpEnabled(),
+		"udp": panelOpenVPNUDPEnabled(inbound.Id),
 		"tcp": settings.tcpEnabled(),
 	}
 
@@ -1063,7 +1063,7 @@ func (s *OpenVpnService) restartServices(only map[int]bool) error {
 		}
 		dir := s.configDir(inbound.Id)
 		for _, proto := range []string{"udp", "tcp"} {
-			on := inbound.Enable && (proto == "udp" && settings.udpEnabled() || proto == "tcp" && settings.tcpEnabled())
+			on := inbound.Enable && (proto == "udp" && panelOpenVPNUDPEnabled(inbound.Id) || proto == "tcp" && settings.tcpEnabled())
 			name := ovpnProcName(inbound.Id, proto)
 			if !on {
 				continue
@@ -1115,7 +1115,43 @@ func (s *OpenVpnService) GenerateClientConfig(inbound *model.Inbound, proto stri
 	return s.GenerateClientConfigForAccount(inbound, proto, panelHost, "")
 }
 
+// openvpnClientAuth returns a generic prompt only for inbound-wide exports.
+// A personal profile must match exactly one membership and never fall back to
+// another account. Reject line breaks and inline closing tags without logging secrets.
+func openvpnClientAuth(settings *openvpnSettings, email string) (string, error) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return "auth-user-pass\n", nil
+	}
+	var match *openvpnClient
+	for i := range settings.Clients {
+		client := &settings.Clients[i]
+		if strings.EqualFold(client.Email, email) {
+			if match != nil {
+				return "", fmt.Errorf("OpenVPN account is ambiguous")
+			}
+			match = client
+		}
+	}
+	if match == nil {
+		return "", fmt.Errorf("OpenVPN account not found")
+	}
+	for _, value := range []string{match.ID, match.Password} {
+		if value == "" || strings.TrimSpace(value) != value ||
+			strings.ContainsAny(value, "\r\n\x00") ||
+			strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "</auth-user-pass") {
+			return "", fmt.Errorf("OpenVPN account credentials cannot be embedded")
+		}
+	}
+	return "<auth-user-pass>\n" + match.ID + "\n" + match.Password + "\n</auth-user-pass>\n", nil
+}
+
 func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, proto, panelHost, email string) (string, error) {
+	// Keep the legacy API and subscription renderer strictly TCP-only.
+	return s.renderClientConfig(inbound, proto, panelHost, email, false)
+}
+
+func (s *OpenVpnService) renderClientConfig(inbound *model.Inbound, proto, panelHost, email string, panelUDP bool) (string, error) {
 	settings, err := s.parseSettings(inbound)
 	if err != nil {
 		return "", err
@@ -1134,12 +1170,15 @@ func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, 
 		tcContent = ""
 	}
 
-	if proto != "tcp" {
+	if proto != "tcp" && !(panelUDP && proto == "udp") {
 		return "", fmt.Errorf("OpenVPN client profiles use TCP")
 	}
 
 	port := settings.tcpListenPort(inbound.Port)
-	protoStr := "tcp"
+	protoStr := proto
+	if proto == "udp" {
+		port = inbound.Port
+	}
 
 	// External proxy entries override the auto-detected server address; each
 	// becomes a `remote` line (OpenVPN tries them in order). An entry without a
@@ -1198,7 +1237,11 @@ func (s *OpenVpnService) GenerateClientConfigForAccount(inbound *model.Inbound, 
 		b.WriteString("explicit-exit-notify 3\n")
 	}
 	b.WriteString("remote-cert-tls server\n")
-	b.WriteString("auth-user-pass\n")
+	auth, err := openvpnClientAuth(settings, email)
+	if err != nil {
+		return "", err
+	}
+	b.WriteString(auth)
 	// This profile authenticates by username/password only and carries no
 	// <cert>/<key> (the server runs `verify-client-cert none`). OpenVPN Connect
 	// (openvpn3) otherwise rejects such a profile with "missing external

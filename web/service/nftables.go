@@ -1425,7 +1425,7 @@ func subnetCIDRs(subnets []string) []string {
 // transports (UDP => 10.2.x, TCP => 10.3.x).
 func ovpnCIDRs(inbound *model.Inbound, settings *openvpnSettings) []string {
 	var out []string
-	if settings.udpEnabled() {
+	if panelOpenVPNUDPEnabled(inbound.Id) {
 		n, p := ovpnBlockFor(inbound, settings, "udp")
 		out = append(out, fmt.Sprintf("%s/%d", n.String(), p))
 	}

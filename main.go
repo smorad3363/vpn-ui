@@ -2225,12 +2225,12 @@ func ovpnLeaseBlockIP(inboundId int, username, poolIP, sessionKey string) (strin
 	mask := parts[0]
 	candidates := parts[1:]
 
-	// Serialize concurrent client-connect hooks for this inbound+proto. They run as
+	// Serialize concurrent client-connect hooks for this inbound across both transports. They run as
 	// separate short-lived processes sharing the lease dir, so without a lock two
 	// devices dialing at once can both read the block as free and lease the SAME IP
 	// (an over-admit / duplicate-IP race). An exclusive flock makes the whole
 	// read-decide-write below atomic across hooks; it releases when this process exits.
-	if lf, lerr := os.OpenFile(filepath.Join(dir, "connect-"+proto+".lock"), os.O_CREATE|os.O_RDWR, 0644); lerr == nil {
+	if lf, lerr := os.OpenFile(filepath.Join(dir, "connect.lock"), os.O_CREATE|os.O_RDWR, 0644); lerr == nil {
 		defer lf.Close()
 		if syscall.Flock(int(lf.Fd()), syscall.LOCK_EX) == nil {
 			defer syscall.Flock(int(lf.Fd()), syscall.LOCK_UN)

@@ -388,11 +388,16 @@
                                 <a-menu slot="overlay"
                                   @click="a => clickAction(a, dbInbound)"
                                   :theme="themeSwitcher.currentTheme">
-                                  <a-menu-item key="ovpnUdp"
-                                    v-if="dbInbound.toInbound().settings.udpEnable">
+                                  <a-menu-item key="ovpnUdp">
                                     <a-icon type="download"></a-icon>
-                                    .ovpn (UDP)
+                                    .ovpn (UDP - panel only)
                                   </a-menu-item>
+                                  {{ if .root }}
+                                  <a-menu-item key="ovpnUdpToggle">
+                                    <a-icon type="setting"></a-icon>
+                                    Enable / disable panel UDP
+                                  </a-menu-item>
+                                  {{ end }}
                                   <a-menu-item key="ovpnTcp"
                                     v-if="dbInbound.toInbound().settings.tcpEnable">
                                     <a-icon type="download"></a-icon>
@@ -1134,6 +1139,9 @@
           case "ovpnUdp":
             this.downloadOvpn(dbInbound.id, 'udp');
             break;
+          case "ovpnUdpToggle":
+            this.togglePanelOpenVPNUDP(dbInbound.id);
+            break;
           case "ovpnTcp":
             this.downloadOvpn(dbInbound.id, 'tcp');
             break;
@@ -1214,12 +1222,31 @@
       ovpnTransports(dbInbound) {
         if (!dbInbound.isOpenvpn) return [];
         const s = dbInbound.toInbound().settings;
-        return ['udp', 'tcp'].filter(t => s[t + 'Enable']);
+        return ['udp', 'tcp'].filter(t => t === 'udp' || s.tcpEnable);
       },
       downloadOvpn(dbInboundId, proto) {
-        const url = "/panel/api/inbounds/" + dbInboundId + "/ovpn/" + proto;
+        const url = proto === 'udp' ? "/panel/openvpn/" + dbInboundId + "/udp" : "/panel/api/inbounds/" + dbInboundId + "/ovpn/" + proto;
         const base = (typeof basePath !== "undefined" ? basePath : "").replace(/\/$/, "");
         window.open(base + url, "_blank");
+      },
+      async togglePanelOpenVPNUDP(id) {
+        const url = '/panel/openvpn/' + id + '/udp/status';
+        try {
+          const { data } = await axios.get(url);
+          if (!data.success) throw new Error(data.msg || 'Cannot read UDP state');
+          const enable = !data.obj.enabled;
+          this.$confirm({
+            title: enable ? 'Enable panel-only OpenVPN UDP?' : 'Disable panel-only OpenVPN UDP?',
+            content: enable ? 'UDP will listen on the inbound port. The sales API and subscriptions remain TCP-only.' : 'Existing UDP sessions will disconnect. TCP remains enabled.',
+            onOk: async () => {
+              try {
+                const { data: result } = await axios.post(url, { enable: String(enable) });
+                if (!result.success) throw new Error(result.msg || 'Could not change UDP state');
+                this.$message.success(enable ? 'Panel UDP enabled' : 'Panel UDP disabled');
+              } catch (e) { this.$message.error(e.message); }
+            },
+          });
+        } catch (e) { this.$message.error(e.message); }
       },
       openCloneInbound(dbInbound) {
         this.$confirm({
