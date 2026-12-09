@@ -5,6 +5,9 @@ on:
       - codex/vpn-ui-1.10.0
       - release/v1.10.0-rc.8
       - release/v1.10.0-rc.8-ui.4
+      - release/v1.10.0-rc.8-ui.5
+      - release/v1.10.0-rc.8-ui.5-ovpn.1
+      - release/v1.10.0-rc.8-ui.5-udp.1
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -151,7 +154,7 @@ jobs:
           path: build/out/stargate-ui-amd64
           if-no-files-found: error
   candidate:
-    if: (github.ref == 'refs/heads/release/v1.10.0-rc.8' || github.ref == 'refs/heads/release/v1.10.0-rc.8-ui.4') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (github.ref == 'refs/heads/release/v1.10.0-rc.8' || startsWith(github.ref, 'refs/heads/release/v1.10.0-rc.8-ui.')) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -172,7 +175,24 @@ jobs:
           test -s build/out/stargate-ui-amd64
           (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
           notes="$RUNNER_TEMP/release-notes.md"
-          if [[ "$VERSION" == v1.10.0-rc.8-ui.4 ]]; then
+          install_ref=main
+          if [[ "$VERSION" == v1.10.0-rc.8-ui.5* ]]; then
+            cat >"$notes" <<'NOTES'
+          - Adding L2TP and OpenVPN accounts applies their addresses and Xray routes live.
+          - OpenVPN keeps active leases when adding accounts to an existing address pool.
+          - Existing bot login and legacy HTTP API responses are covered by compatibility tests.
+          NOTES
+            case "$VERSION" in
+              *-ovpn.1)
+                install_ref=fix/openvpn-inline-auth
+                echo '- Preview of personal OpenVPN profiles with inline credentials.' >>"$notes"
+                ;;
+              *-udp.1)
+                install_ref=fix/openvpn-panel-only-udp
+                echo '- Preview of opt-in OpenVPN UDP in the panel.' >>"$notes"
+                ;;
+            esac
+          elif [[ "$VERSION" == v1.10.0-rc.8-ui.4 ]]; then
             cat >"$notes" <<'NOTES'
           - Adding an L2TP account updates IP assignment and Xray routing while existing sessions stay connected.
           - The legacy add-client and inbound-update HTTP endpoints keep their existing contract.
@@ -185,14 +205,8 @@ jobs:
           NOTES
           fi
 
-          cat >>"$notes" <<'NOTES'
-          ### Install or upgrade on Linux amd64
-
-          ```bash
-          curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
-          ```
-          NOTES
-          printf '\nBuilt from %s. Live reconnection and the private bot were not exercised by CI.\n' "$GITHUB_SHA" >>"$notes"
+          printf '\n### Install or upgrade on Linux amd64\n\n```bash\ncurl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/%s/deploy.sh | sudo bash\n```\n' "$install_ref" >>"$notes"
+          printf '\nBuilt from %s. HTTP compatibility was tested using the legacy API contract.\n' "$GITHUB_SHA" >>"$notes"
           gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" \
             --title "$VERSION" --prerelease --latest=false --notes-file "$notes"
 
