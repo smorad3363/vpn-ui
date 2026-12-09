@@ -153,8 +153,15 @@ ls -lh /out/ocserv
 # while musl's resolver is self-contained, so looking up the remote gateway keeps
 # working on a host whose libc we know nothing about.
 cd /tmp
-wget -q "https://www.infradead.org/openconnect/download/openconnect-${OPENCONNECT_VER}.tar.gz"
-tar xf "openconnect-${OPENCONNECT_VER}.tar.gz"
+archive="openconnect-${OPENCONNECT_VER}.tar.gz"
+# The distribution mirrors carry the same upstream release archive.
+wget -nv -T 25 -t 2 -O "$archive" "https://deb.debian.org/debian/pool/main/o/openconnect/openconnect_${OPENCONNECT_VER}.orig.tar.gz" \
+  || wget -nv -T 25 -t 2 -O "$archive" "https://distfiles.alpinelinux.org/distfiles/edge/$archive" \
+  || wget -nv -T 25 -t 2 -O "$archive" "https://www.infradead.org/openconnect/download/$archive"
+if [ "$OPENCONNECT_VER" = 9.21 ]; then
+    printf '%s  %s\n' 5b32369467db6e5f317aa1ed12cfcbb81ed00bdbc765450b6bfcbdc300944a58 "$archive" | sha256sum -c -
+fi
+tar xf "$archive"
 cd "openconnect-${OPENCONNECT_VER}"
 
 # The compiled-in vpnc-script default is a FIXED absolute path rather than the
@@ -190,7 +197,7 @@ fi
 # decision to this script: without it a session authenticates and carries no
 # traffic. It is a plain POSIX script driving iproute2 (already a host
 # requirement), so it ships as a data file beside the binaries, not compiled in.
-wget -q "https://gitlab.com/openconnect/vpnc-scripts/-/raw/${VPNC_SCRIPT_REV}/vpnc-script" -O /out/vpnc-script
+wget -nv -T 25 -t 2 "https://gitlab.com/openconnect/vpnc-scripts/-/raw/${VPNC_SCRIPT_REV}/vpnc-script" -O /out/vpnc-script
 head -1 /out/vpnc-script | grep -q '^#!' \
     || { echo "FATAL: vpnc-script fetch returned something that is not a script" >&2; exit 1; }
 sh -n /out/vpnc-script || { echo "FATAL: fetched vpnc-script does not parse" >&2; exit 1; }
