@@ -16,13 +16,19 @@ func TestL2tpClientAddKeepsDaemonConfigAndExistingAddress(t *testing.T) {
 	}{
 		{"existing capacity", "10.0.5.254", false},
 		{"new subnet", "10.0.5.2", true},
+		{"legacy implicit pool", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inbounds := newInboundDB(t)
 			var l2tp L2tpService
 			var radius RadiusService
 			inbound := seedTaggedInbound(t, model.L2TP, 1701, []map[string]any{})
+			prefix := "10.0.5."
 			inbound.Settings = fmt.Sprintf(`{"clients":[],"ipRanges":["10.0.5.2-%s"],"localIp":"10.0.5.1","userLimit":1}`, tc.lastIP)
+			if tc.lastIP == "" {
+				prefix = fmt.Sprintf("10.0.%d.", inbound.Id)
+				inbound.Settings = `{"clients":[]}`
+			}
 			if err := database.GetDB().Save(inbound).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -65,7 +71,7 @@ func TestL2tpClientAddKeepsDaemonConfigAndExistingAddress(t *testing.T) {
 
 			add("first-account", false)
 			before, rejected := radius.getClientIP("l2tp", 0, "first-account", "client-a", 1)
-			if rejected || before == nil || before.String() != "10.0.5.2" {
+			if rejected || before == nil || before.String() != prefix+"2" {
 				t.Fatalf("initial address = %v, rejected=%t", before, rejected)
 			}
 			add("new-account", tc.expands)
@@ -74,7 +80,7 @@ func TestL2tpClientAddKeepsDaemonConfigAndExistingAddress(t *testing.T) {
 			if denied || !before.Equal(after) || nextDenied || next == nil || before.Equal(next) {
 				t.Fatalf("old=%v, old after=%v, new=%v", before, after, next)
 			}
-			firstSubnet := strings.HasPrefix(next.String(), "10.0.5.")
+			firstSubnet := strings.HasPrefix(next.String(), prefix)
 			if firstSubnet == tc.expands {
 				t.Fatalf("new address %s does not match pool growth %t", next, tc.expands)
 			}

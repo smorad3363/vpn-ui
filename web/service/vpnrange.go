@@ -441,6 +441,14 @@ func normalizeRanges(inbound *model.Inbound, excludeId int) error {
 	}
 	userLimit := decodeUserLimit(raw)
 	used := usedVpnSubnets(excludeId)
+	// Older L2TP rows can omit both range fields. xl2tpd and RADIUS still
+	// serve their ID-derived range, which must stay first during expansion.
+	if proto == string(model.L2TP) && len(ranges) == 0 && inbound.Id > 0 && inbound.Id <= 254 {
+		legacy := fmt.Sprintf("10.0.%d", inbound.Id)
+		if !used[legacy] {
+			ranges = []string{defaultRange(legacy)}
+		}
+	}
 
 	var normalized []string
 	var err error
