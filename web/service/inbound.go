@@ -1950,7 +1950,13 @@ func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if target, terr := s.GetInbound(data.Id); terr == nil && target != nil {
+	target, terr := s.GetInbound(data.Id)
+	if terr == nil && target != nil {
+		if target.Protocol == model.L2TP || target.Protocol == model.OPENVPN {
+			// Serialize the read/append with other adds and pool expansion.
+			vpnClientChangesMu.Lock()
+			defer vpnClientChangesMu.Unlock()
+		}
 		if err := normalizeSharedVPNCredentials(clients, target.Protocol); err != nil {
 			return false, err
 		}
@@ -1963,7 +1969,7 @@ func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
 	// comes from the STORED inbound: the request body carries only id and settings
 	// on this path, so data.Protocol is usually empty and the VPN username rules
 	// would be skipped for exactly the protocols that need them.
-	if target, terr := s.GetInbound(data.Id); terr == nil && target != nil {
+	if terr == nil && target != nil {
 		if err := validateClientIdentities(target.Protocol, clients); err != nil {
 			return false, err
 		}
@@ -2109,9 +2115,29 @@ func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
 		return false, err
 	}
 
-	oldInbound.Settings = string(newSettings)
-
 	db := database.GetDB()
+	if oldInbound.Protocol == model.L2TP || oldInbound.Protocol == model.OPENVPN {
+		// Xray's inbound sees VPN traffic by source IP. RADIUS reads the
+		// committed account, so there is no Xray user to add or restart for.
+		return false, db.Transaction(func(tx *gorm.DB) error {
+			for i := range clients {
+				if clients[i].Email == "" {
+					continue
+				}
+				if err := s.AddClientStat(tx, data.Id, &clients[i]); err != nil {
+					return err
+				}
+			}
+			result := tx.Model(&model.Inbound{}).Where("id = ? AND settings = ?", oldInbound.Id, oldInbound.Settings).
+				Update("settings", string(newSettings))
+			if result.Error == nil && result.RowsAffected == 0 {
+				return fmt.Errorf("inbound %d changed during client creation", oldInbound.Id)
+			}
+			return result.Error
+		})
+	}
+
+	oldInbound.Settings = string(newSettings)
 	tx := db.Begin()
 
 	defer func() {

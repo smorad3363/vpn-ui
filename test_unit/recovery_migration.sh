@@ -4,7 +4,15 @@ set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 root="$(pwd)"
 tmp="$(mktemp -d)"
-trap 'sudo systemctl stop stargate-ui || true; git worktree remove --force "$tmp/old" || true; rm -rf "$tmp"' EXIT
+cleanup() {
+  for pid_file in "$tmp/client.pid" "$tmp/new-client.pid"; do
+    if sudo test -f "$pid_file"; then sudo kill "$(sudo cat "$pid_file")" || true; fi
+  done
+  sudo systemctl stop stargate-ui || true
+  git worktree remove --force "$tmp/old" || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
 exe=/opt/stargate-ui/stargate-ui-amd64
 sudo install -D -m755 build/out/stargate-ui-amd64 "$exe"
 sudo "$exe" --random --systemd >"$tmp/setup.log"
@@ -40,15 +48,47 @@ PY
 sudo install -d -m700 "$recovery/web-upload-multipart"
 sudo install -m600 "$tmp"/*_previous.zip.* "$tmp/previous.parts.json" "$recovery/web-upload-multipart/"
 restore_upload "$recovery/web-upload-multipart/previous.parts.json"
-log="$tmp/client.log"
-sudo "$root/backend/bin/amd64/openvpn" --config "$tmp/original.ovpn" --route-nopull --ifconfig-noexec --log "$log" --writepid "$tmp/client.pid" --daemon
-for attempt in $(seq 1 80); do
-  if sudo grep -q 'Initialization Sequence Completed' "$log"; then
-    sudo kill "$(sudo cat "$tmp/client.pid")"
-    exit 0
-  fi
+connect_profile() {
+  local profile="$1" log="$2" pid="$3"
+  sudo "$root/backend/bin/amd64/openvpn" --config "$profile" --route-nopull --ifconfig-noexec --log "$log" --writepid "$pid" --daemon
+  for attempt in $(seq 1 60); do
+    if sudo grep -q 'Initialization Sequence Completed' "$log"; then return 0; fi
+    sleep 1
+  done
+  sudo tail -35 "$log"
+  sudo journalctl -u stargate-ui -n 40 --no-pager
+  return 1
+}
+connect_profile "$tmp/original.ovpn" "$tmp/client.log" "$tmp/client.pid"
+
+# Add another account via the installed panel while the restored tunnel is up.
+port="$(sudo "$exe" info --get port)"
+base="$(sudo "$exe" info --get webBasePath)"
+panel="http://127.0.0.1:$port$base"
+curl -fsS --max-time 10 -c "$tmp/cookies" -H 'X-Requested-With: XMLHttpRequest' \
+  --data 'username=migration-admin&password=migration-admin-fixture' "${panel}login" | jq -e '.success'
+api="${panel}panel/api/inbounds"
+inbound="$(curl -fsS --max-time 10 -b "$tmp/cookies" -H 'X-Requested-With: XMLHttpRequest' "$api/list" \
+  | jq -er '.obj[]|select(.protocol=="openvpn" and .port==21471)|.id')"
+main_pid="$(systemctl show -p MainPID --value stargate-ui)"
+openvpn_pid="$(pgrep -P "$main_pid" -f "openvpn.*server-$inbound/server-tcp.conf")"
+xray_pid="$(pgrep -P "$main_pid" -f 'xray-linux-amd64 -c ')"
+curl -fsS --max-time 20 -b "$tmp/cookies" -H 'X-Requested-With: XMLHttpRequest' \
+  --data-urlencode "id=$inbound" \
+  --data-urlencode 'settings={"clients":[{"id":"migration-next","password":"fixture-next","email":"migration-next","enable":true}]}' \
+  "$api/addClient" | jq -e '.success'
+
+sed -e 's/^migration$/migration-next/' -e 's/^fixture-only$/fixture-next/' \
+  "$tmp/original.ovpn" > "$tmp/new.ovpn"
+connect_profile "$tmp/new.ovpn" "$tmp/new-client.log" "$tmp/new-client.pid"
+status="/var/run/openvpn/status-$inbound-tcp.log"
+for attempt in $(seq 1 12); do
+  if sudo grep -q $'^CLIENT_LIST\tmigration\t' "$status" && sudo grep -q $'^CLIENT_LIST\tmigration-next\t' "$status"; then break; fi
   sleep 1
 done
-sudo tail -35 "$log"
-sudo journalctl -u stargate-ui -n 40 --no-pager
-exit 1
+sudo grep -q $'^CLIENT_LIST\tmigration\t' "$status"
+sudo grep -q $'^CLIENT_LIST\tmigration-next\t' "$status"
+test "$openvpn_pid" = "$(pgrep -P "$main_pid" -f "openvpn.*server-$inbound/server-tcp.conf")"
+test "$xray_pid" = "$(pgrep -P "$main_pid" -f 'xray-linux-amd64 -c ')"
+test "$(sudo grep -c 'Initialization Sequence Completed' "$tmp/client.log")" = 1
+echo 'Both OpenVPN clients are connected to the original OpenVPN and Xray processes.'

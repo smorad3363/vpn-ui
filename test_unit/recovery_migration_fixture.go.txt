@@ -15,6 +15,14 @@ import (
 func TestExportPreviousRelease(t *testing.T) {
 	dir := os.Getenv("MIGRATION_FIXTURE")
 	newAdminDB(t)
+	users := UserService{}
+	admin, err := users.GetFirstUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.UpdateUser(admin.Id, "migration-admin", "migration-admin-fixture"); err != nil {
+		t.Fatal(err)
+	}
 	vpn := &OpenVpnService{}
 	ca, caKey, cert, key, tc, err := vpn.GenerateSelfSignedCA()
 	if err != nil {

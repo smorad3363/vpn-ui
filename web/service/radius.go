@@ -370,6 +370,11 @@ func (s *RadiusService) handleAuth(w radius.ResponseWriter, r *radius.Request) {
 		w.Write(r.Response(radius.CodeAccessReject))
 		return
 	}
+	if protocol == "l2tp" && clientIP == nil {
+		logger.Infof("RADIUS: auth rejected — no L2TP address available user=%s nas=%s", username, nasID)
+		w.Write(r.Response(radius.CodeAccessReject))
+		return
+	}
 	if clientIP != nil {
 		rfc2865.FramedIPAddress_Set(accept, clientIP)
 	}
@@ -916,8 +921,7 @@ func (s *RadiusService) KillSessionsByEmail(protocol string, emails map[string]b
 		// Then force the link down by deleting the interface — belt-and-suspenders, since the
 		// pid file may be absent/stale, and deleting the interface guarantees the tunnel drops
 		// (this is the same reliable teardown the User Limit eviction uses).
-		s.killPppdByIP(ip)
-		killPPPByIP(ip)
+		s.disconnectPPPSession(ip)
 	}
 	// SSTP: native accel-cmd eviction, routed to the accel-pppd instance whose
 	// inbound owns the IP's /24. accel-cmd terminate is idempotent, so a session that
@@ -932,6 +936,25 @@ func (s *RadiusService) KillSessionsByEmail(protocol string, emails map[string]b
 	for _, ip := range ikev2Kill {
 		_ = (&Ikev2Service{}).KillClientIP(nil, ip)
 	}
+}
+
+func (s *RadiusService) killInactiveL2tpSessions(allowed map[int]map[string]bool) {
+	s.mu.Lock()
+	var addresses []string
+	for _, sess := range s.sessions {
+		if sess.protocol == "l2tp" && !allowed[sess.inboundId][sess.email] {
+			addresses = append(addresses, sess.ip)
+		}
+	}
+	s.mu.Unlock()
+	for _, ip := range addresses {
+		s.disconnectPPPSession(ip)
+	}
+}
+
+func (s *RadiusService) disconnectPPPSession(ip string) {
+	s.killPppdByIP(ip)
+	killPPPByIP(ip)
 }
 
 // sstpInboundForIP returns the SSTP inbound that owns tunnel IP `ip` — the inbound
@@ -969,14 +992,14 @@ func (s *RadiusService) killPppdByIP(ip string) {
 		return
 	}
 	for _, line := range strings.Split(string(output), "\n") {
-		if !strings.Contains(line, ip) {
+		if !strings.Contains(line, " peer "+ip+"/") {
 			continue
 		}
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
 			continue
 		}
-		iface := fields[1]
+		iface := strings.TrimSuffix(fields[1], ":")
 		if !strings.HasPrefix(iface, "ppp") {
 			continue
 		}

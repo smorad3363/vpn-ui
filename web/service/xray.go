@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -399,6 +401,10 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		xrayConfig.InboundConfigs = append(xrayConfig.InboundConfigs, *dokodemoConfig)
 	}
 
+	if len(l2tpInbounds)+len(ovpnInbounds) > 0 {
+		enableVpnRoutingService(xrayConfig)
+	}
+
 	// Inject paired dokodemo-door inbounds for OpenConnect
 	ocservInbounds, _ := s.ocservService.GetOcservInbounds()
 	for _, ocservInbound := range ocservInbounds {
@@ -529,6 +535,62 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	}
 
 	return xrayConfig, nil
+}
+
+// Enable the extra gRPC service on the panel's private Xray listener only.
+// The panel's saved template and HTTP API never see this generated setting.
+func enableVpnRoutingService(config *xray.Config) {
+	var api map[string]json.RawMessage
+	if json.Unmarshal(config.API, &api) != nil {
+		return
+	}
+	var tag, listen string
+	if json.Unmarshal(api["tag"], &tag) != nil || tag != "api" {
+		return
+	}
+	if raw, ok := api["listen"]; ok && (json.Unmarshal(raw, &listen) != nil || listen != "") {
+		return
+	}
+	for _, inbound := range config.InboundConfigs {
+		if inbound.Tag != tag {
+			continue
+		}
+		var address string
+		if json.Unmarshal(inbound.Listen, &address) != nil || address != "127.0.0.1" {
+			return
+		}
+		var services []string
+		if json.Unmarshal(api["services"], &services) != nil {
+			return
+		}
+		for _, name := range services {
+			if strings.EqualFold(name, "RoutingService") {
+				return
+			}
+		}
+		api["services"], _ = json.Marshal(append(services, "RoutingService"))
+		config.API, _ = json.Marshal(api)
+		return
+	}
+}
+
+// RefreshVpnRouting publishes the generated routing table without rebinding a
+// listener or changing existing connections. A stopped core reads the database
+// on its next start. A failed live apply leaves the running table in place.
+func (s *XrayService) RefreshVpnRouting() error {
+	lock.Lock()
+	defer lock.Unlock()
+	if !s.IsXrayRunning() {
+		return nil
+	}
+	config, err := s.GetXrayConfig()
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(p.GetConfig().RouterConfig, config.RouterConfig) {
+		return nil
+	}
+	return p.ReloadRouting(config.RouterConfig)
 }
 
 // translateVpnRoutingRules rewrites routing rules so that "user" (email) matches
@@ -698,7 +760,7 @@ func (s *XrayService) translateVpnRoutingRules(config *xray.Config) {
 			}
 		}
 	}
-	var validIPs []any
+	var validIPs []string
 	seen := make(map[string]bool)
 	for _, ips := range vpnMap {
 		for _, ip := range ips {
@@ -709,6 +771,7 @@ func (s *XrayService) translateVpnRoutingRules(config *xray.Config) {
 		}
 	}
 	if blockTag != "" && len(validIPs) > 0 {
+		slices.Sort(validIPs)
 		newRules = append(newRules,
 			map[string]any{"type": "field", "source": validIPs, "outboundTag": defaultTag},
 			map[string]any{"type": "field", "source": []any{vpnAddrSpace}, "outboundTag": blockTag},
