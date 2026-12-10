@@ -50,14 +50,17 @@ build_arch() {
     step "Building daemons for $goarch ($platform)"
     # DOCKER_NET lets the caller pick host networking when the default bridge is
     # firewalled (common with firewalld on the build host).
-    docker run --rm ${DOCKER_NET:-} --platform "$platform" -v "$outdir:/out" alpine:3.20 sh -euxc '
+    docker run --rm ${DOCKER_NET:-} --platform "$platform" -v "$outdir:/out" -v "$REPO_ROOT/build/backend/xl2tpd-multi-ip.patch:/xl2tpd-multi-ip.patch:ro" alpine:3.20 sh -euxc '
         apk add --no-cache build-base linux-headers pkgconf git wget file \
             openssl-dev openssl-libs-static libcap-ng-dev libcap-ng-static \
             lzo-dev lz4-dev lz4-static
 
         # --- xl2tpd (static) ---
-        git clone --depth 1 https://github.com/xelerance/xl2tpd /src/xl2tpd
+        git clone --depth 1 --branch v1.3.20 https://github.com/xelerance/xl2tpd /src/xl2tpd
         cd /src/xl2tpd
+        test "$(git rev-parse HEAD)" = 07b3063e2b6870fad16366bc8d7c52a6f2a4292f
+        git apply --check /xl2tpd-multi-ip.patch
+        git apply /xl2tpd-multi-ip.patch
         # Only the main daemon + control tool are needed (pfc requires libpcap).
         make -j"$(nproc)" xl2tpd xl2tpd-control LDFLAGS="-static"
         cp xl2tpd xl2tpd-control /out/

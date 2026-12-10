@@ -704,7 +704,8 @@ func (s *L2tpService) SetupAllTproxy() error {
 	s.runCmd("sysctl", "-w", "net.ipv4.ip_forward=1")
 
 	// Load kernel modules
-	s.runCmd("modprobe", "l2tp_ppp")
+	// The bundled xl2tpd uses userspace L2TP to avoid kernel L2TP regressions.
+	// Do not load the optional kernel L2TP data plane here.
 	s.runCmd("modprobe", "ppp_generic")
 	s.runCmd("modprobe", "af_key")
 	s.runCmd("modprobe", "nf_tproxy_ipv4")

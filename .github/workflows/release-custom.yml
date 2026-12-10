@@ -9,6 +9,7 @@ on:
       - release/v1.10.0-rc.8-ui.5-ovpn.1
       - release/v1.10.0-rc.8-ui.5-udp.1
       - release/v1.10.0-rc.8-ui.6
+      - release/v1.10.0-rc.8-ui.7
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -97,6 +98,8 @@ jobs:
             geo-v2-${{ runner.os }}-
       - name: Build or verify cached dependencies
         run: bash build/ci-dependencies.sh
+      - name: L2TP multi-address regression
+        run: sudo -n unshare -n python3 test_unit/l2tp_multi_ip_test.py backend/bin/amd64/xl2tpd
       - name: Save validated Xray core
         if: steps.core-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -177,7 +180,13 @@ jobs:
           (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
           notes="$RUNNER_TEMP/release-notes.md"
           install_ref=main
-          if [[ "$VERSION" == v1.10.0-rc.8-ui.6 ]]; then
+          if [[ "$VERSION" == v1.10.0-rc.8-ui.7 ]]; then
+            cat >"$notes" <<'NOTES'
+          - L2TP replies retain the destination IPv4 address, including secondary addresses.
+          - Bundled xl2tpd uses the userspace data plane by default to avoid kernel L2TP regressions.
+          - Isolated multi-address regression runs against the bundled daemon before release.
+          NOTES
+          elif [[ "$VERSION" == v1.10.0-rc.8-ui.6 ]]; then
             cat >"$notes" <<'NOTES'
           - Personal OpenVPN profiles include the selected account's credentials. Legacy generic TCP downloads keep their authentication prompt.
           - Administrators can enable OpenVPN UDP per inbound in the panel. Existing API and subscription transport selection continue to use TCP.
@@ -239,4 +248,27 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add deploy.sh
           git commit -m "Promote verified RC8 to standard installer"
+          git push origin HEAD:refs/heads/main
+
+      - name: Promote verified L2TP release to standard installer
+        if: github.ref == 'refs/heads/release/v1.10.0-rc.8-ui.7'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=v1.10.0-rc.8-ui.7
+          gh release view "$VERSION" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets"
+          grep -Fx stargate-ui-amd64 "$RUNNER_TEMP/release-assets"
+          grep -Fx SHA256SUMS "$RUNNER_TEMP/release-assets"
+          git fetch origin refs/heads/main:refs/remotes/origin/main
+          git switch --detach origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" HEAD
+          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8-ui.6}"' deploy.sh
+          sed -i 's/VPNUI_RELEASE:-v1\.10\.0-rc\.8-ui\.6}/VPNUI_RELEASE:-v1.10.0-rc.8-ui.7}/' deploy.sh
+          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8-ui.7}"' deploy.sh
+          bash -n deploy.sh
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add deploy.sh
+          git commit -m 'Promote verified L2TP release ui.7 to standard installer'
           git push origin HEAD:refs/heads/main
