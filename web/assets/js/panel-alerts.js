@@ -43,7 +43,7 @@
                 }
                 text('time', time.format(alert.at), row);
                 const link = text('a', drawer.dataset.title, row);
-                link.href = alert.userId ? api + '?operator=' + alert.userId : drawer.dataset.telegram;
+                link.href = alert.kind === 'openvpn-delivery' ? drawer.dataset.telegram : (alert.userId ? api + '?operator=' + alert.userId : drawer.dataset.telegram);
                 if (!alert.seen) {
                     const mark = text('button', drawer.dataset.seen, row);
                     mark.type = 'button';

@@ -45,6 +45,7 @@ func NewSalesController(panel *gin.RouterGroup) {
 	root.GET("/freeze/:id", a.freezePreview)
 	root.POST("/freeze", a.freeze)
 	root.POST("/owner", a.assignOwner)
+	registerDeliveryRoutes(root)
 	root.GET("/alerts", a.alerts)
 	root.POST("/seen", a.seen)
 	root.GET("/events", a.events)

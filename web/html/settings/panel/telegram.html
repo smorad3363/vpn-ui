@@ -46,6 +46,58 @@
         </a-setting-list-item>
     </a-collapse-panel>
     {{ if .root }}
+    <a-collapse-panel key="6" header="Sales Bots">
+        <p>Write-only bot tokens. Add a token with an optional description, or delete the entire record. Tokens cannot be retrieved or edited. Separate from the backup bot.</p>
+        <a-alert type="warning" show-icon message="Keep a separate root-only copy of .sales-bot.key from the database directory. Portable backups contain encrypted tokens but not this key."></a-alert>
+        <div v-for="bot in delivery.bots" :key="bot.id" class="mt-2">
+            <strong v-text="'@' + bot.username"></strong>
+            <span v-text="bot.description"></span>
+            <a-button type="danger" size="small" :disabled="delivery.busy" @click="deleteDeliveryBot(bot.id)">Delete</a-button>
+        </div>
+        <a-form-item label="New token">
+            <input type="password" class="ant-input" autocomplete="new-password" spellcheck="false" v-model="delivery.token" maxlength="160" placeholder="Bot token">
+        </a-form-item>
+        <a-form-item label="Description">
+            <a-input v-model="delivery.description" :max-length="160" placeholder="Optional description"></a-input>
+        </a-form-item>
+        <a-button type="primary" :disabled="delivery.busy || !delivery.token.trim()" @click="addDeliveryBot">Add bot</a-button>
+        <a-divider>OpenVPN automatic delivery</a-divider>
+        <p>Off until a binding is created. Disable the generic OpenVPN file in DDbot first. Each bot sharing an inbound needs its own API operator. No incoming Telegram updates are used.</p>
+        <div v-for="binding in delivery.bindings" :key="binding.id" class="mt-2">
+            <span v-text="'Operator #' + binding.actorId + ' · Inbound #' + binding.inboundId + ' · Bot #' + binding.botId + ' · ' + binding.host + ' · ' + binding.transport"></span>
+            <a-button size="small" :disabled="delivery.busy" @click="deleteDeliveryBinding(binding.id)">Disable</a-button>
+        </div>
+        <a-form-item label="API operator">
+            <a-select v-model="delivery.binding.actorId" placeholder="Select dedicated operator">
+                <a-select-option v-for="actor in delivery.actors" :key="actor.id" :value="actor.id" v-text="actor.username"></a-select-option>
+            </a-select>
+        </a-form-item>
+        <a-form-item label="OpenVPN inbound">
+            <a-select v-model="delivery.binding.inboundId" placeholder="Select inbound">
+                <a-select-option v-for="inbound in delivery.inbounds" :key="inbound.id" :value="inbound.id" v-text="inbound.remark || ('Inbound #' + inbound.id)"></a-select-option>
+            </a-select>
+        </a-form-item>
+        <a-form-item label="Sales bot">
+            <a-select v-model="delivery.binding.botId" placeholder="Select bot">
+                <a-select-option v-for="bot in delivery.bots" :key="bot.id" :value="bot.id" v-text="'@' + bot.username"></a-select-option>
+            </a-select>
+        </a-form-item>
+        <a-form-item label="VPN endpoint host">
+            <a-input v-model="delivery.binding.host" placeholder="vpn.example.com or IP (no port)"></a-input>
+        </a-form-item>
+        <a-form-item label="Transport">
+            <a-select v-model="delivery.binding.transport">
+                <a-select-option value="tcp">TCP</a-select-option>
+                <a-select-option value="udp">UDP (panel UDP must already be enabled)</a-select-option>
+            </a-select>
+        </a-form-item>
+        <a-button type="primary" :disabled="delivery.busy || !delivery.binding.actorId || !delivery.binding.inboundId || !delivery.binding.botId || !delivery.binding.host.trim()" @click="saveDeliveryBinding">Enable delivery</a-button>
+        <a-divider>Recent deliveries</a-divider>
+        <a-button size="small" @click="loadDelivery">Refresh deliveries</a-button>
+        <div v-for="job in delivery.jobs" :key="job.id" class="mt-2">
+            <span v-text="job.email + ' · ' + job.state + ' · attempts: ' + job.attempts + (job.reason ? ' · ' + job.reason : '')"></span>
+        </div>
+    </a-collapse-panel>
     <a-collapse-panel key="5" header='{{ i18n "pages.settings.tgRecovery" }}'>
         <p>{{ i18n "pages.settings.tgRecoveryDesc" }}</p>
         <div v-if="recovery.settings">

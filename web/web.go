@@ -458,6 +458,7 @@ func (s *Server) startTask() {
 	s.cron.AddJob("@every 10s", job.NewCheckClientIpJob())
 
 	go service.RunRecoveryScheduler(s.ctx)
+	go service.RunOpenVPNDelivery(s.ctx)
 	// Clean Xray client IP logs daily.
 	s.cron.AddJob("@daily", job.NewClearLogsJob())
 

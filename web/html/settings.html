@@ -288,6 +288,7 @@
       },
       recovery: { settings: null, bundles: [], busy: false, queued: false, uploadFiles: [], restore: null,
         notifications: null, savedNotifications: null, authorized: false },
+      delivery: { bots: [], bindings: [], jobs: [], actors: [], inbounds: [], token: '', description: '', busy: false, binding: { actorId: null, inboundId: null, botId: null, host: '', transport: 'tcp' } },
       telegramBackupLink: new URLSearchParams(location.search).get('tab') === 'telegram',
       lang: LanguageManager.getLanguage(),
       inboundOptions: [],
@@ -434,6 +435,46 @@
         }
       },
       {{ if .root }}
+      async loadDelivery() {
+        const msg = await HttpUtil.get('/panel/sales/delivery');
+        if (msg && msg.success && msg.obj) {
+          for (const k of ['bots','bindings','jobs','actors','inbounds']) this.delivery[k] = msg.obj[k] || [];
+        }
+      },
+      async addDeliveryBot() {
+        if (this.delivery.busy || !this.delivery.token.trim()) return;
+        this.delivery.busy = true;
+        const token = this.delivery.token;
+        this.delivery.token = '';
+        try {
+          const msg = await HttpUtil.post('/panel/sales/delivery/bots/add', {token, description: this.delivery.description});
+          if (msg && msg.success) { this.delivery.description = ''; await this.loadDelivery(); }
+        } finally { this.delivery.busy = false; }
+      },
+      async deleteDeliveryBot(id) {
+        if (this.delivery.busy || !window.confirm('Delete this bot and disable its delivery assignments?')) return;
+        this.delivery.busy = true;
+        try {
+          const msg = await HttpUtil.post('/panel/sales/delivery/bots/delete', {id});
+          if (msg && msg.success) await this.loadDelivery();
+        } finally { this.delivery.busy = false; }
+      },
+      async saveDeliveryBinding() {
+        if (this.delivery.busy || !window.confirm('Enable delivery for this API operator and inbound? Use a dedicated API operator for each sales bot. Disable the generic file in DDbot first.')) return;
+        this.delivery.busy = true;
+        try {
+          const msg = await HttpUtil.post('/panel/sales/delivery/bindings/save', this.delivery.binding);
+          if (msg && msg.success) await this.loadDelivery();
+        } finally { this.delivery.busy = false; }
+      },
+      async deleteDeliveryBinding(id) {
+        if (this.delivery.busy || !window.confirm('Disable this delivery assignment?')) return;
+        this.delivery.busy = true;
+        try {
+          const msg = await HttpUtil.post('/panel/sales/delivery/bindings/delete', {id});
+          if (msg && msg.success) await this.loadDelivery();
+        } finally { this.delivery.busy = false; }
+      },
       telegramBackupSetup() {
         const { tgBotEnable, tgBotToken, tgBotChatId, tgBotProxy, tgBotAPIServer } = this.allSetting;
         return { tgBotEnable, tgBotToken, tgBotChatId, tgBotProxy, tgBotAPIServer };
@@ -1649,7 +1690,7 @@
       this.initSections(this.telegramBackupLink ? '3' : '1', []);
       {{ if .root }}
       this.$watch('sectionKey', key => {
-        if (key === '3') this.loadRecovery();
+        if (key === '3') { this.loadRecovery(); this.loadDelivery(); }
       }, { immediate: true });
       {{ end }}
       this.entryHost = window.location.hostname;
