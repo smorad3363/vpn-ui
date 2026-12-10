@@ -2,7 +2,7 @@ name: Verify panel and build release
 on:
   push:
     branches: [main]
-    paths: [config/version]
+    paths: [config/version, config/release-revision]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -28,6 +28,7 @@ jobs:
           for script in deploy.sh build.sh build/core/build.sh build/backend/build.sh build/ci-dependencies.sh stargate-ui.sh; do bash -n "$script"; done
           node --check web/assets/js/sales.js
           node --check web/assets/js/panel-alerts.js
+          node test_unit/sales_delivery_ui_test.js
           test ! -f .gitmodules
           test -f third_party/Xray-core/go.mod
           test -f third_party/telemt/Cargo.toml
@@ -172,6 +173,12 @@ jobs:
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          if [[ -f config/release-revision ]]; then
+            revision="$(tr -d '[:space:]' < config/release-revision)"
+            if [[ "$revision" == "$VERSION"-hotfix.* && "$revision" =~ -hotfix\.[0-9]+$ ]]; then
+              VERSION="$revision"
+            fi
+          fi
           echo "version=$VERSION" >>"$GITHUB_OUTPUT"
           pinned="$(sed -n 's/^RELEASE_TAG="\${VPNUI_RELEASE:-\([^}]*\)}"$/\1/p' deploy.sh)"
           [[ "$pinned" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]

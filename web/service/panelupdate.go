@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +24,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/logger"
+	"golang.org/x/mod/semver"
 )
 
 // panelUpdateInFlight guards against a second UpdatePanel running concurrently
@@ -52,13 +56,61 @@ var (
 // syscall.Exec's os.Args back into itself. That is harmless for the panel, but from
 // a CLI process it would re-exec the CLI with its own `update` arguments, in a loop.
 const (
-	panelRepo      = "smorad3363/vpn-ui"
-	PanelAsset     = "stargate-ui-amd64"
-	panelLatestAPI = "https://api.github.com/repos/" + panelRepo + "/releases/latest"
-	// PanelDownloadURL is the release asset both the in-panel updater and the CLI
-	// `update` subcommand download.
-	PanelDownloadURL = "https://github.com/" + panelRepo + "/releases/latest/download/" + PanelAsset
+	panelRepo = "smorad3363/vpn-ui"
+	PanelAsset = "stargate-ui-amd64"
+	panelInstallerURL = "https://raw.githubusercontent.com/" + panelRepo + "/refs/heads/main/deploy.sh"
 )
+
+var pinnedPanelTag = regexp.MustCompile(`(?m)^RELEASE_TAG="\$\{VPNUI_RELEASE:-(v[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9A-Za-z.-]+)?)\}"$`)
+var panelHotfixSuffix = regexp.MustCompile(`-hotfix\.[0-9]+$`)
+var panelDigest = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
+
+func panelReleaseTag(installer string) (string,error) {
+	m := pinnedPanelTag.FindAllStringSubmatch(installer,-1)
+	if len(m) != 1 { return "",errors.New("verified release pin unavailable") }
+	return m[0][1],nil
+}
+func panelReleaseVersion(tag string) string {
+	return strings.TrimPrefix(panelHotfixSuffix.ReplaceAllString(tag,""),"v")
+}
+func panelFileDigest(path string) (string,error) {
+	f,err := os.Open(path)
+	if err != nil { return "",err }
+	defer f.Close()
+	h := sha256.New()
+	if _,err := io.Copy(h,f); err != nil { return "",err }
+	return hex.EncodeToString(h.Sum(nil)),nil
+}
+func panelChecksum(text string) (string,error) {
+	result := ""
+	for _,line := range strings.Split(text,"\n") {
+		fields := strings.Fields(line)
+		if len(fields)==2 && strings.TrimPrefix(fields[1],"*")==PanelAsset {
+			if result!="" || !panelDigest.MatchString(fields[0]) { return "",errors.New("invalid release checksum") }
+			result=strings.ToLower(fields[0])
+		}
+	}
+	if result=="" { return "",errors.New("release checksum unavailable") }
+	return result,nil
+}
+func panelReadURL(ctx context.Context, client *http.Client, url string, limit int64) ([]byte,error) {
+	req,err := http.NewRequestWithContext(ctx,http.MethodGet,url,nil)
+	if err != nil { return nil,err }
+	req.Header.Set("User-Agent","stargate-ui")
+	resp,err := client.Do(req)
+	if err != nil { return nil,err }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { return nil,fmt.Errorf("release source returned HTTP %d",resp.StatusCode) }
+	body,err := io.ReadAll(io.LimitReader(resp.Body,limit+1))
+	if err != nil { return nil,err }
+	if int64(len(body))>limit { return nil,errors.New("release source exceeded size limit") }
+	return body,nil
+}
+func panelReleaseIsOlder(candidate,current string) bool {
+	a,b := "v"+candidate,"v"+current
+	if semver.IsValid(a) && semver.IsValid(b) { return semver.Compare(a,b)<0 }
+	return versionNewer(current,candidate)
+}
 
 // PanelUpdateInfo reports the running version vs. the latest published release,
 // plus the release notes the overview shows before an operator commits to
@@ -75,6 +127,8 @@ type PanelUpdateInfo struct {
 	// URL links to the release page for the full text.
 	PublishedAt string `json:"publishedAt"`
 	URL         string `json:"url"`
+	DownloadURL string `json:"-"`
+	Checksum string `json:"-"`
 }
 
 // panelNotesLimit caps how much release text is kept. The panel's own notes are
@@ -85,50 +139,58 @@ const panelNotesLimit = 16 << 10
 // CheckPanelUpdate queries GitHub for the latest release tag and compares it to
 // the running version. Best-effort and short-timeout: it runs on every overview
 // load, so a slow/unreachable GitHub must not hang the dashboard.
-func (s *ServerService) CheckPanelUpdate() (*PanelUpdateInfo, error) {
+func (s *ServerService) CheckPanelUpdate() (*PanelUpdateInfo,error) {
+	return s.checkPinnedPanelUpdate(context.Background())
+}
+
+// The standard installer is promoted only after the release has passed CI.
+// Follow that exact pin, not GitHub's /latest (which excludes prereleases).
+func (s *ServerService) checkPinnedPanelUpdate(ctx context.Context) (*PanelUpdateInfo,error) {
 	cur := config.GetVersion()
-	info := &PanelUpdateInfo{Current: cur, Latest: cur}
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, panelLatestAPI, nil)
-	if err != nil {
-		return info, err
-	}
-	req.Header.Set("User-Agent", "stargate-ui") // GitHub API rejects requests without a UA
-	req.Header.Set("Accept", "application/vnd.github+json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return info, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return info, fmt.Errorf("GitHub API returned status %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return info, err
-	}
+	info := &PanelUpdateInfo{Current:cur,Latest:cur}
+	ctx,cancel := context.WithTimeout(ctx,15*time.Second)
+	defer cancel()
+	client := &http.Client{Timeout:10*time.Second}
+	installer,err := panelReadURL(ctx,client,panelInstallerURL,256<<10)
+	if err != nil { return info,err }
+	tag,err := panelReleaseTag(string(installer))
+	if err != nil { return info,err }
+	origin := "https://github.com/"+panelRepo+"/releases/download/"+tag+"/"
+	body,err := panelReadURL(ctx,client,"https://api.github.com/repos/"+panelRepo+"/releases/tags/"+tag,1<<20)
+	if err != nil { return info,err }
 	var rel Release
-	if err := json.Unmarshal(body, &rel); err != nil {
-		return info, err
-	}
+	if err := json.Unmarshal(body,&rel); err != nil { return info,err }
+	if rel.TagName != tag { return info,errors.New("release tag mismatch") }
+	sums,err := panelReadURL(ctx,client,origin+"SHA256SUMS",64<<10)
+	if err != nil { return info,err }
+	expected,err := panelChecksum(string(sums))
+	if err != nil { return info,err }
+	exe,err := os.Executable()
+	if err != nil { return info,err }
+	if runtime.GOOS=="linux" && runtime.GOARCH=="amd64" { exe="/proc/self/exe" }
+	currentHash,err := panelFileDigest(exe)
+	if err != nil { return info,err }
+	info.Latest=panelReleaseVersion(tag)
+	info.Available=currentHash!=expected && !panelReleaseIsOlder(info.Latest,cur)
+	notes:=strings.TrimSpace(rel.Body)
+	if len(notes)>panelNotesLimit { notes=notes[:panelNotesLimit]+"\n..." }
+	info.Notes=notes
+	info.PublishedAt=rel.PublishedAt
+	info.URL="https://github.com/"+panelRepo+"/releases/tag/"+tag
+	info.DownloadURL=origin+PanelAsset
+	info.Checksum=expected
+	return info,nil
+}
 
-	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
-	if latest != "" {
-		info.Latest = latest
+func DownloadVerifiedPanelBinary(ctx context.Context,dst string,info *PanelUpdateInfo) error {
+	if info==nil || !panelDigest.MatchString(info.Checksum) || !strings.HasPrefix(info.DownloadURL,"https://github.com/"+panelRepo+"/releases/download/") {
+		return errors.New("verified release unavailable")
 	}
-	info.Available = versionNewer(latest, cur)
-
-	notes := strings.TrimSpace(rel.Body)
-	if len(notes) > panelNotesLimit {
-		notes = notes[:panelNotesLimit] + "\n..."
-	}
-	info.Notes = notes
-	info.PublishedAt = rel.PublishedAt
-	info.URL = rel.HTMLURL
-	return info, nil
+	if err:=DownloadPanelBinary(ctx,dst,info.DownloadURL); err!=nil { return err }
+	got,err:=panelFileDigest(dst)
+	if err!=nil { return err }
+	if !strings.EqualFold(got,info.Checksum) { return errors.New("release checksum mismatch") }
+	return nil
 }
 
 // Self-update phases, as polled by the overview.
@@ -340,8 +402,11 @@ func (s *ServerService) UpdatePanel() error {
 	}
 
 	tmp := exe + ".new"
-	logger.Infof("panel update: downloading %s", PanelDownloadURL)
-	if err := DownloadPanelBinary(ctx, tmp, PanelDownloadURL); err != nil {
+	info, err := s.checkPinnedPanelUpdate(ctx)
+	if err != nil { return err }
+	if !info.Available { return errors.New("no verified update available") }
+	logger.Infof("panel update: downloading %s", info.DownloadURL)
+	if err := DownloadVerifiedPanelBinary(ctx, tmp, info); err != nil {
 		_ = os.Remove(tmp)
 		// A cancelled download surfaces as a transport error; ctx is what says the
 		// user asked for it rather than the network failing.

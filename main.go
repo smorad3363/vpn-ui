@@ -1258,8 +1258,8 @@ func runUpdate() {
 	}
 
 	tmp := exe + ".new"
-	fmt.Printf("Downloading %s ...\n", service.PanelDownloadURL)
-	if err := service.DownloadPanelBinary(context.Background(), tmp, service.PanelDownloadURL); err != nil {
+	fmt.Printf("Downloading %s ...\n", upd.DownloadURL)
+	if err := service.DownloadVerifiedPanelBinary(context.Background(), tmp, upd); err != nil {
 		_ = os.Remove(tmp)
 		fmt.Fprintln(os.Stderr, "Download failed:", err)
 		os.Exit(1)

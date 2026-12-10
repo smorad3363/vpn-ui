@@ -144,6 +144,20 @@ esac
         self.assertNotIn("stop ", trace)
         self.assertFalse((self.dest / "backups").exists())
 
+    def test_same_version_hotfix_skips_only_when_binary_matches(self):
+        self.bin.write_bytes(self.new.read_bytes())
+        self.menu.chmod(0o755)
+        r = self.deploy(VPNUI_RELEASE="v1.9.4.1-hotfix.1")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("already current", r.stdout)
+        self.assertNotIn("download", self.trace.read_text())
+
+    def test_hotfix_different_binary_is_installed(self):
+        r = self.deploy(VPNUI_RELEASE="v1.9.4.1-hotfix.1")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.bin.read_bytes(), self.new.read_bytes())
+        self.assertEqual(self.db.read_bytes(), self.original_db)
+
     def test_failed_upgrade_restores_previous_database_and_binary(self):
         r = self.deploy(fail=True)
         self.assertNotEqual(r.returncode, 0, r.stdout)

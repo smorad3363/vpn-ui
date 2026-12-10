@@ -199,7 +199,7 @@ if [[ -n "$RELEASE_TAG" ]]; then
 fi
 
 # Keep an active installation running when its binary matches the published release.
-if [[ "$MODE" == "update" && -n "$expected" && "v$OLD_VER" == "$RELEASE_TAG" && -x "$MENU" ]] &&
+if [[ "$MODE" == "update" && -n "$expected" && "v$OLD_VER" == "${RELEASE_TAG%-hotfix.*}" && -x "$MENU" ]] &&
     systemctl is-active --quiet "$upgrade_unit" &&
     printf '%s  %s\n' "$expected" "$DEST" | sha256sum --status -c -; then
     ok "Installed release $RELEASE_TAG is already current."

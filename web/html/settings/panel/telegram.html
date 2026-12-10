@@ -47,56 +47,88 @@
     </a-collapse-panel>
     {{ if .root }}
     <a-collapse-panel key="6" header="Sales Bots">
-        <p>Write-only bot tokens. Add a token with an optional description, or delete the entire record. Tokens cannot be retrieved or edited. Separate from the backup bot.</p>
-        <a-alert type="warning" show-icon message="Keep a separate root-only copy of .sales-bot.key from the database directory. Portable backups contain encrypted tokens but not this key."></a-alert>
-        <div v-for="bot in delivery.bots" :key="bot.id" class="mt-2">
-            <strong v-text="'@' + bot.username"></strong>
-            <span v-text="bot.description"></span>
-            <a-button type="danger" size="small" :disabled="delivery.busy" @click="deleteDeliveryBot(bot.id)">Delete</a-button>
-        </div>
-        <a-form-item label="New token">
-            <input type="password" class="ant-input" autocomplete="new-password" spellcheck="false" v-model="delivery.token" maxlength="160" placeholder="Bot token">
-        </a-form-item>
-        <a-form-item label="Description">
-            <a-input v-model="delivery.description" :max-length="160" placeholder="Optional description"></a-input>
-        </a-form-item>
-        <a-button type="primary" :disabled="delivery.busy || !delivery.token.trim()" @click="addDeliveryBot">Add bot</a-button>
-        <a-divider>OpenVPN automatic delivery</a-divider>
-        <p>Off until a binding is created. Disable the generic OpenVPN file in DDbot first. Each bot sharing an inbound needs its own API operator. No incoming Telegram updates are used.</p>
-        <div v-for="binding in delivery.bindings" :key="binding.id" class="mt-2">
-            <span v-text="'Operator #' + binding.actorId + ' · Inbound #' + binding.inboundId + ' · Bot #' + binding.botId + ' · ' + binding.host + ' · ' + binding.transport"></span>
-            <a-button size="small" :disabled="delivery.busy" @click="deleteDeliveryBinding(binding.id)">Disable</a-button>
-        </div>
-        <a-form-item label="API operator">
-            <a-select v-model="delivery.binding.actorId" placeholder="Select dedicated operator">
-                <a-select-option v-for="actor in delivery.actors" :key="actor.id" :value="actor.id" v-text="actor.username"></a-select-option>
-            </a-select>
-        </a-form-item>
-        <a-form-item label="OpenVPN inbound">
-            <a-select v-model="delivery.binding.inboundId" placeholder="Select inbound">
-                <a-select-option v-for="inbound in delivery.inbounds" :key="inbound.id" :value="inbound.id" v-text="inbound.remark || ('Inbound #' + inbound.id)"></a-select-option>
-            </a-select>
-        </a-form-item>
-        <a-form-item label="Sales bot">
-            <a-select v-model="delivery.binding.botId" placeholder="Select bot">
-                <a-select-option v-for="bot in delivery.bots" :key="bot.id" :value="bot.id" v-text="'@' + bot.username"></a-select-option>
-            </a-select>
-        </a-form-item>
-        <a-form-item label="VPN endpoint host">
-            <a-input v-model="delivery.binding.host" placeholder="vpn.example.com or IP (no port)"></a-input>
-        </a-form-item>
-        <a-form-item label="Transport">
-            <a-select v-model="delivery.binding.transport">
-                <a-select-option value="tcp">TCP</a-select-option>
-                <a-select-option value="udp">UDP (panel UDP must already be enabled)</a-select-option>
-            </a-select>
-        </a-form-item>
-        <a-button type="primary" :disabled="delivery.busy || !delivery.binding.actorId || !delivery.binding.inboundId || !delivery.binding.botId || !delivery.binding.host.trim()" @click="saveDeliveryBinding">Enable delivery</a-button>
-        <a-divider>Recent deliveries</a-divider>
-        <a-button size="small" @click="loadDelivery">Refresh deliveries</a-button>
-        <div v-for="job in delivery.jobs" :key="job.id" class="mt-2">
-            <span v-text="job.email + ' · ' + job.state + ' · attempts: ' + job.attempts + (job.reason ? ' · ' + job.reason : '')"></span>
-        </div>
+      <div class="sales-delivery">
+        <a-alert v-if="delivery.error" type="error" show-icon :message="delivery.error" closable @close="delivery.error = ''"></a-alert>
+        <a-alert type="warning" show-icon message="Keep a separate root-only copy of .sales-bot.key. Encrypted tokens are included in database backups, but the key must be transferred separately."></a-alert>
+        <a-spin :spinning="delivery.loading">
+          <section class="sd-section">
+            <div class="sd-heading"><h3>Registered bots</h3><a-button size="small" icon="reload" :disabled="delivery.busy" @click="loadDelivery">Refresh</a-button></div>
+            <div v-if="!delivery.bots.length" class="sd-empty">No sales bots registered.</div>
+            <div v-for="bot in delivery.bots" :key="bot.id" class="sd-row">
+              <div class="sd-info">
+                <strong v-text="'@' + bot.username"></strong> <a-tag color="green">Registered</a-tag>
+                <p v-if="bot.description" class="sd-muted" v-text="bot.description"></p>
+                <p class="sd-muted"><a-icon type="lock"></a-icon> Token: •••••••••••••••• (encrypted)</p>
+              </div>
+              <a-button type="danger" icon="delete" :disabled="delivery.busy" @click="deleteDeliveryBot(bot.id)">Delete</a-button>
+            </div>
+            <div class="sd-grid">
+              <div class="sd-field">
+                <label for="sales-delivery-token">New token</label>
+                <input id="sales-delivery-token" type="password" class="ant-input" autocomplete="new-password" spellcheck="false" v-model="delivery.token" maxlength="160" placeholder="Bot token" :disabled="delivery.busy">
+              </div>
+              <div class="sd-field">
+                <label for="sales-delivery-description">Description (optional)</label>
+                <a-input id="sales-delivery-description" v-model="delivery.description" :max-length="160" placeholder="Bot description" :disabled="delivery.busy"></a-input>
+              </div>
+            </div>
+            <p class="sd-muted">Tokens cannot be shown, copied or edited after registration. Separate from the backup bot.</p>
+            <div class="sd-actions"><a-button type="primary" icon="plus" :loading="delivery.busy" :disabled="!delivery.token.trim()" @click="addDeliveryBot">Add bot</a-button></div>
+          </section>
+          <section class="sd-section">
+            <div class="sd-heading"><h3>OpenVPN automatic delivery</h3></div>
+            <p class="sd-muted">Disabled until assigned. Turn off generic file delivery in DDbot first. Each bot sharing an inbound needs its own API operator.</p>
+            <div v-if="!delivery.bindings.length" class="sd-empty">No active assignments.</div>
+            <div v-for="binding in delivery.bindings" :key="binding.id" class="sd-row">
+              <div class="sd-info">
+                <strong v-text="'@' + deliveryName('bots',binding.botId,'username')"></strong> <a-tag color="green">Enabled</a-tag>
+                <p class="sd-muted" v-text="deliveryName('actors',binding.actorId,'username') + ' · ' + deliveryName('inbounds',binding.inboundId,'remark') + ' · ' + binding.host + ' · ' + binding.transport.toUpperCase()"></p>
+              </div>
+              <a-button :disabled="delivery.busy" @click="deleteDeliveryBinding(binding.id)">Disable</a-button>
+            </div>
+            <div class="sd-grid">
+              <div class="sd-field">
+                <label>API operator</label>
+                <a-select v-model="delivery.binding.actorId" placeholder="Select API operator" :disabled="delivery.busy" :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%" show-search option-filter-prop="children">
+                  <a-select-option v-for="actor in delivery.actors" :key="actor.id" :value="actor.id">[[ actor.username ]]</a-select-option>
+                </a-select>
+              </div>
+              <div class="sd-field">
+                <label>OpenVPN inbound</label>
+                <a-select v-model="delivery.binding.inboundId" placeholder="Select OpenVPN inbound" :disabled="delivery.busy" :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%" show-search option-filter-prop="children">
+                  <a-select-option v-for="inbound in delivery.inbounds" :key="inbound.id" :value="inbound.id">[[ inbound.remark || ('Inbound #' + inbound.id) ]]</a-select-option>
+                </a-select>
+              </div>
+              <div class="sd-field">
+                <label>Sales bot</label>
+                <a-select v-model="delivery.binding.botId" placeholder="Select registered bot" :disabled="delivery.busy" :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%">
+                  <a-select-option v-for="bot in delivery.bots" :key="bot.id" :value="bot.id">[[ '@' + bot.username ]]</a-select-option>
+                </a-select>
+              </div>
+              <div class="sd-field">
+                <label>VPN endpoint host</label>
+                <a-input v-model="delivery.binding.host" placeholder="vpn.example.com or IP (no port)" :disabled="delivery.busy"></a-input>
+              </div>
+              <div class="sd-field">
+                <label>Transport</label>
+                <a-select v-model="delivery.binding.transport" :disabled="delivery.busy" :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%">
+                  <a-select-option value="tcp">TCP</a-select-option>
+                  <a-select-option value="udp">UDP (requires enabled panel UDP)</a-select-option>
+                </a-select>
+              </div>
+            </div>
+            <div class="sd-actions"><a-button type="primary" :loading="delivery.busy" :disabled="!delivery.binding.actorId || !delivery.binding.inboundId || !delivery.binding.botId || !delivery.binding.host.trim()" @click="saveDeliveryBinding">Enable delivery</a-button></div>
+          </section>
+          <section class="sd-section">
+            <div class="sd-heading"><h3>Recent deliveries</h3></div>
+            <div v-if="!delivery.jobs.length" class="sd-empty">No deliveries yet.</div>
+            <div v-for="job in delivery.jobs" :key="job.id" class="sd-row">
+              <div class="sd-info"><strong v-text="job.email"></strong><p class="sd-muted" v-text="'Attempts: ' + job.attempts + (job.reason ? ' · ' + job.reason : '')"></p></div>
+              <a-tag :color="job.state === 'sent' ? 'green' : (job.state === 'pending' || job.state === 'sending' ? 'blue' : 'orange')" v-text="job.state"></a-tag>
+            </div>
+          </section>
+        </a-spin>
+      </div>
     </a-collapse-panel>
     <a-collapse-panel key="5" header='{{ i18n "pages.settings.tgRecovery" }}'>
         <p>{{ i18n "pages.settings.tgRecoveryDesc" }}</p>
