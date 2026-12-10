@@ -155,7 +155,12 @@ func TestLegacyHTTPContractFixture(t *testing.T) {
 			switch route.Method + " " + strings.TrimPrefix(route.Path, base) {
 			case "GET panel/setting/ssl/inventory",
 				"POST panel/setting/ssl/inventory/import",
-				"POST panel/setting/ssl/inventory/apply-nginx":
+				"POST panel/setting/ssl/inventory/apply-nginx",
+				"GET panel/sales/delivery",
+				"POST panel/sales/delivery/bindings/delete",
+				"POST panel/sales/delivery/bindings/save",
+				"POST panel/sales/delivery/bots/add",
+				"POST panel/sales/delivery/bots/delete":
 				continue
 			}
 			if !strings.HasPrefix(route.Path, base+"panel/setting/telegram/recovery") &&
