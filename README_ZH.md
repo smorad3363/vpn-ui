@@ -103,7 +103,7 @@
 请在使用 systemd 的 amd64 Linux 服务器上运行安装脚本。脚本会下载最新发布的二进制文件。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
 ```
 
 ### 升级已安装的 Stargate
@@ -111,7 +111,7 @@ curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.s
 安装脚本会检查现有的 Stargate 二进制文件和数据库，并在升级前备份这两个文件。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
 ```
 
 ## 卸载面板

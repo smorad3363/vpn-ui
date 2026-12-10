@@ -103,7 +103,7 @@ Además de las funciones del STARGATE-UI original, este fork añade capacidades 
 Ejecuta el instalador en Linux amd64 con systemd. Descargará el último binario publicado.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
 ```
 
 ### Actualizar una instalación existente de Stargate
@@ -111,7 +111,7 @@ curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.s
 El instalador comprueba que existan el binario y la base de datos de Stargate. Crea una copia de seguridad de ambos archivos antes de actualizar.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.9.4.1/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
 ```
 
 ## Desinstalación del panel
