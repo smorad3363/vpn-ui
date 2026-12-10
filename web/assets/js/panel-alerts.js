@@ -35,15 +35,18 @@
                 row.dataset.level = alert.severity;
                 const name = obj.names[String(alert.userId)];
                 const wallet = (obj.wallets || []).find(item => item.userId === alert.userId && item.unit === alert.unit);
-                if (wallet) {
+                if (wallet && alert.kind === 'balance') {
                     const balance = wallet.unit === 'bytes' ? (wallet.balance / 1024 ** 3).toFixed(2) + ' GB' : wallet.balance;
                     text('strong', [name, wallet.unit, drawer.dataset.remaining + ' ' + balance].filter(Boolean).join(' · '), row);
                 } else {
                     text('strong', alert.detail, row);
                 }
                 text('time', time.format(alert.at), row);
-                const link = text('a', drawer.dataset.title, row);
-                link.href = alert.userId ? api + '?operator=' + alert.userId : drawer.dataset.telegram;
+                if (alert.occurrences > 1) text('small', '× ' + alert.occurrences, row);
+                if (alert.kind !== 'openvpn-order') {
+                    const link = text('a', drawer.dataset.title, row);
+                    link.href = alert.userId ? api + '?operator=' + alert.userId : drawer.dataset.telegram;
+                }
                 if (!alert.seen) {
                     const mark = text('button', drawer.dataset.seen, row);
                     mark.type = 'button';
@@ -63,8 +66,28 @@
         }
     }
 
+    function closeDrawer() {
+        if (drawer.open) drawer.close();
+    }
+    const close = document.getElementById('panel-alert-close');
+    if (close) close.addEventListener('click', closeDrawer);
+    drawer.addEventListener('cancel', (event) => {
+        event.preventDefault();
+        closeDrawer();
+    });
+    let startedOutside = false;
+    const outside = (event) => {
+        const rect = drawer.getBoundingClientRect();
+        return event.target === drawer && (event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom);
+    };
+    drawer.addEventListener('pointerdown', (event) => { startedOutside = outside(event); });
+    drawer.addEventListener('click', (event) => {
+        if (startedOutside && outside(event)) closeDrawer();
+        startedOutside = false;
+    });
     bell.addEventListener('click', () => {
-        drawer.showModal();
+        if (!drawer.open) drawer.showModal();
         refresh();
     });
     refresh();

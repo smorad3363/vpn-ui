@@ -220,7 +220,7 @@
     data-api="{{ .base_path }}panel/sales" data-telegram="{{ .base_path }}panel/settings?tab=telegram"
     data-title='{{ i18n "sales.alerts" }}'
     data-seen='{{ i18n "sales.seen" }}' data-empty='{{ i18n "noData" }}' data-remaining='{{ i18n "sales.remaining" }}'>
-  <header><h2 id="panel-alert-title">{{ i18n "sales.alerts" }}</h2><form method="dialog"><button class="ant-btn">{{ i18n "close" }}</button></form></header>
+  <header><h2 id="panel-alert-title">{{ i18n "sales.alerts" }}</h2><button id="panel-alert-close" type="button" class="ant-btn">{{ i18n "close" }} <span aria-hidden="true">×</span></button></header>
   <div id="panel-alert-rows" aria-live="polite"></div>
 </dialog>
 <link rel="stylesheet" href="{{ .base_path }}assets/css/panel-alerts.css?{{ .asset_ver }}">

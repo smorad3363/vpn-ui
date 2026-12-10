@@ -73,4 +73,26 @@ func TestOpenVPNOptionalEmailAPI(t *testing.T) {
 	if w.Code != 404 || strings.Contains(w.Body.String(), "pass-a") || strings.Contains(w.Body.String(), "pass-b") {
 		t.Fatal("unknown email must not disclose credentials")
 	}
+
+	strict := strings.Replace(in.Settings, "{", `{"strictPersonalProfiles":true,`, 1)
+	if err := database.GetDB().Model(&in).Update("settings", strict).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		w = get("")
+		if w.Code != http.StatusConflict || strings.Contains(w.Body.String(), "pass-a") || strings.Contains(w.Body.String(), "pass-b") {
+			t.Fatal("strict download must fail closed")
+		}
+	}
+	w = get("?email=bob")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pass-b") || strings.Contains(w.Body.String(), "pass-a") {
+		t.Fatal("strict download returned the wrong profile")
+	}
+	var alert model.PanelAlert
+	if err := database.GetDB().First(&alert, "key = ?", fmt.Sprintf("openvpn-order/%d/identity_missing", in.Id)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if alert.Occurrences != 2 || alert.Seen || strings.Contains(alert.Detail, "pass-a") || strings.Contains(alert.Detail, "pass-b") {
+		t.Fatal("strict download failure was not safely counted")
+	}
 }

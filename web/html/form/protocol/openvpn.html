@@ -21,6 +21,10 @@
             placeholder="My VPN"
         ></a-input>
     </a-form-item>
+    <a-form-item label="Strict personal profiles">
+        <a-switch v-model="inbound.settings.strictPersonalProfiles"></a-switch>
+        <div class="bo-if-sub">Queue OpenVPN requests and reject downloads without an explicit account email. Leave off for bots that require generic profiles.</div>
+    </a-form-item>
 </a-form>
 {{end}}
 {{define "form/openvpn/network"}}
