@@ -77,25 +77,31 @@
           </section>
           <section class="sd-section">
             <div class="sd-heading"><h3>OpenVPN automatic delivery</h3></div>
-            <p class="sd-muted">Disabled until assigned. Turn off generic file delivery in DDbot first. Each bot sharing an inbound needs its own API operator.</p>
-            <div v-if="!delivery.bindings.length" class="sd-empty">No active assignments.</div>
+            <p class="sd-muted">Assignments are off until enabled. Turn off generic file delivery in DDbot first. Each bot sharing an inbound needs its own API operator. The endpoint follows the normal OpenVPN profile.</p>
+            <div v-if="!delivery.bindings.length" class="sd-empty">No delivery assignments.</div>
             <div v-for="binding in delivery.bindings" :key="binding.id" class="sd-row">
               <div class="sd-info">
-                <strong v-text="'@' + deliveryName('bots',binding.botId,'username')"></strong> <a-tag color="green">Enabled</a-tag>
-                <p class="sd-muted" v-text="deliveryName('actors',binding.actorId,'username') + ' · ' + deliveryName('inbounds',binding.inboundId,'remark') + ' · ' + binding.host + ' · ' + binding.transport.toUpperCase()"></p>
+                <strong v-text="'@' + deliveryName('bots',binding.botId,'username')"></strong>
+                <a-tag :color="binding.disabled ? undefined : 'green'">[[ binding.disabled ? 'Disabled' : 'Enabled' ]]</a-tag>
+                <p class="sd-muted" v-text="deliveryName('actors',binding.actorId,'username') + ' · ' + deliveryName('inbounds',binding.inboundId,'remark') + ' · ' + deliveryTransportLabel(binding.transport)"></p>
+                <p v-if="binding.transport !== 'tcp' && !deliveryUDPAvailable(binding.inboundId)" class="sd-muted">UDP is unavailable on this inbound.</p>
               </div>
-              <a-button :disabled="delivery.busy" @click="deleteDeliveryBinding(binding.id)">Disable</a-button>
+              <div class="sd-actions" style="margin-top:0;align-items:center">
+                <a-switch :checked="!binding.disabled" :disabled="delivery.busy || (binding.disabled && binding.transport !== 'tcp' && !deliveryUDPAvailable(binding.inboundId))" aria-label="Automatic delivery" @change="enabled => toggleDeliveryBinding(binding,enabled)"></a-switch>
+                <a-button size="small" :disabled="delivery.busy" @click="editDeliveryBinding(binding)">Edit assignment</a-button>
+                <a-button size="small" type="danger" :disabled="delivery.busy" @click="deleteDeliveryBinding(binding.id)">Remove</a-button>
+              </div>
             </div>
             <div class="sd-grid">
               <div class="sd-field">
                 <label>API operator</label>
-                <a-select v-model="delivery.binding.actorId" placeholder="Select API operator" :disabled="delivery.busy" :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%" show-search option-filter-prop="children">
+                <a-select v-model="delivery.binding.actorId" placeholder="Select API operator" :disabled="delivery.busy || delivery.editingId !== null" :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%" show-search option-filter-prop="children">
                   <a-select-option v-for="actor in delivery.actors" :key="actor.id" :value="actor.id">[[ actor.username ]]</a-select-option>
                 </a-select>
               </div>
               <div class="sd-field">
                 <label>OpenVPN inbound</label>
-                <a-select v-model="delivery.binding.inboundId" placeholder="Select OpenVPN inbound" :disabled="delivery.busy" :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%" show-search option-filter-prop="children">
+                <a-select v-model="delivery.binding.inboundId" @change="changeDeliveryInbound" placeholder="Select OpenVPN inbound" :disabled="delivery.busy || delivery.editingId !== null" :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%" show-search option-filter-prop="children">
                   <a-select-option v-for="inbound in delivery.inbounds" :key="inbound.id" :value="inbound.id">[[ inbound.remark || ('Inbound #' + inbound.id) ]]</a-select-option>
                 </a-select>
               </div>
@@ -106,25 +112,24 @@
                 </a-select>
               </div>
               <div class="sd-field">
-                <label>VPN endpoint host</label>
-                <a-input v-model="delivery.binding.host" placeholder="vpn.example.com or IP (no port)" :disabled="delivery.busy"></a-input>
-              </div>
-              <div class="sd-field">
                 <label>Transport</label>
                 <a-select v-model="delivery.binding.transport" :disabled="delivery.busy" :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%">
                   <a-select-option value="tcp">TCP</a-select-option>
-                  <a-select-option value="udp">UDP (requires enabled panel UDP)</a-select-option>
+                  <a-select-option value="udp" :disabled="!deliveryUDPAvailable()">UDP</a-select-option>
+                  <a-select-option value="both" :disabled="!deliveryUDPAvailable()">TCP + UDP</a-select-option>
                 </a-select>
               </div>
             </div>
-            <div class="sd-actions"><a-button type="primary" :loading="delivery.busy" :disabled="!delivery.binding.actorId || !delivery.binding.inboundId || !delivery.binding.botId || !delivery.binding.host.trim()" @click="saveDeliveryBinding">Enable delivery</a-button></div>
+            <p v-if="delivery.binding.inboundId && !deliveryUDPAvailable()" class="sd-muted">Enable UDP in the selected OpenVPN inbound before choosing UDP or TCP + UDP.</p>
+            <p class="sd-muted">TCP + UDP sends two personal profiles together. Changing the bot or transport disables the assignment until you enable it again.</p>
+            <div class="sd-actions"><a-button type="primary" :loading="delivery.busy" :disabled="!delivery.binding.actorId || !delivery.binding.inboundId || !delivery.binding.botId || (delivery.binding.transport !== 'tcp' && !deliveryUDPAvailable())" @click="saveDeliveryBinding">[[ delivery.editingId === null ? 'Save assignment' : 'Save changes' ]]</a-button><a-button v-if="delivery.editingId !== null" :disabled="delivery.busy" @click="resetDeliveryBinding">Cancel edit</a-button></div>
           </section>
           <section class="sd-section">
             <div class="sd-heading"><h3>Recent deliveries</h3></div>
             <div v-if="!delivery.jobs.length" class="sd-empty">No deliveries yet.</div>
             <div v-for="job in delivery.jobs" :key="job.id" class="sd-row">
-              <div class="sd-info"><strong v-text="job.email"></strong><p class="sd-muted" v-text="'Attempts: ' + job.attempts + (job.reason ? ' · ' + job.reason : '')"></p></div>
-              <a-tag :color="job.state === 'sent' ? 'green' : (job.state === 'pending' || job.state === 'sending' ? 'blue' : 'orange')" v-text="job.state"></a-tag>
+              <div class="sd-info"><strong v-text="job.email"></strong><p class="sd-muted" v-text="deliveryTransportLabel(job.transport) + ' · Attempts: ' + job.attempts + (job.reason ? ' · ' + job.reason : '')"></p></div>
+              <a-tag :color="job.state === 'sent' ? 'green' : (job.state === 'pending' || job.state === 'sending' ? 'blue' : 'orange')">[[ job.state ]]</a-tag>
             </div>
           </section>
         </a-spin>

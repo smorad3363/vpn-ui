@@ -102,12 +102,7 @@ type deliveryTelegramResult struct {
 	OK bool `json:"ok"`
 	ErrorCode int `json:"error_code"`
 	Parameters struct { RetryAfter int `json:"retry_after"` } `json:"parameters"`
-	Result struct {
-		ID int64 `json:"id"`
-		IsBot bool `json:"is_bot"`
-		Username string `json:"username"`
-		MessageID int64 `json:"message_id"`
-	} `json:"result"`
+	Result json.RawMessage `json:"result"`
 }
 
 // Do not propagate errors containing the request URL (the URL contains the token).
@@ -132,22 +127,27 @@ func AddDeliveryBot(ctx context.Context, token, description string) error {
 		return errors.New("invalid token or description")
 	}
 	result, status, err := deliveryTelegram(ctx, deliveryHTTP, token, "getMe", "application/json", strings.NewReader("{}"))
-	if err != nil || status != 200 || !result.OK || !result.Result.IsBot || result.Result.ID <= 0 {
+	var bot struct {
+		ID int64 `json:"id"`
+		IsBot bool `json:"is_bot"`
+		Username string `json:"username"`
+	}
+	if err != nil || status != 200 || !result.OK || json.Unmarshal(result.Result,&bot) != nil || !bot.IsBot || bot.ID <= 0 {
 		return errors.New("Telegram could not verify the bot")
 	}
 	deliveryMu.Lock()
 	defer deliveryMu.Unlock()
 	db := database.GetDB()
 	var existing int64
-	if err := db.Model(&model.DeliveryBot{}).Where("id = ?",result.Result.ID).Count(&existing).Error; err != nil || existing != 0 {
+	if err := db.Model(&model.DeliveryBot{}).Where("id = ?",bot.ID).Count(&existing).Error; err != nil || existing != 0 {
 		return errors.New("bot already registered or storage unavailable; delete before adding again")
 	}
 	key, err := deliveryKey(true)
 	if err != nil { return err }
 	defer clear(key)
-	encrypted, err := sealDeliveryToken(key, result.Result.ID, token)
+	encrypted, err := sealDeliveryToken(key, bot.ID, token)
 	if err != nil { return errors.New("token encryption failed") }
-	if err := db.Create(&model.DeliveryBot{ID: result.Result.ID, Username: result.Result.Username, Description: description, Ciphertext: encrypted}).Error; err != nil {
+	if err := db.Create(&model.DeliveryBot{ID: bot.ID, Username: bot.Username, Description: description, Ciphertext: encrypted}).Error; err != nil {
 		return errors.New("bot registration failed")
 	}
 	return nil
@@ -164,9 +164,8 @@ func DeleteDeliveryBot(id int64) error {
 }
 
 func SetDeliveryBinding(b model.DeliveryBinding) error {
-	b.Host = strings.TrimSpace(b.Host)
-	if b.ActorID <= 0 || b.InboundID <= 0 || b.BotID <= 0 || (b.Transport != "tcp" && b.Transport != "udp") ||
-		(net.ParseIP(b.Host) == nil && !deliveryHostFormat.MatchString(b.Host)) {
+	b.Host = ""
+	if b.ActorID <= 0 || b.InboundID <= 0 || b.BotID <= 0 || !validDeliveryTransport(b.Transport) {
 		return errors.New("invalid delivery binding")
 	}
 	deliveryMu.Lock()
@@ -186,16 +185,73 @@ func SetDeliveryBinding(b model.DeliveryBinding) error {
 		}
 	}
 	// The panel-only UDP service is not enabled by this feature.
-	if b.Transport == "udp" && !panelOpenVPNUDPEnabled(in.Id) { return errors.New("panel UDP is not enabled") }
-	b.ID = 0
-	b.Revision = uuid.NewString()
-	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name:"actor_id"},{Name:"inbound_id"}},DoUpdates: clause.AssignmentColumns([]string{"bot_id","host","transport","revision"})}).Create(&b).Error
+	if deliveryNeedsUDP(b.Transport) && !panelOpenVPNUDPEnabled(in.Id) { return errors.New("panel UDP is not enabled") }
+	// New or materially changed assignments are always off. An unchanged
+	// save preserves the current state; toggling is a separate operation.
+	return db.Transaction(func(tx *gorm.DB) error {
+		var old model.DeliveryBinding
+		row := tx.Where("actor_id = ? AND inbound_id = ?",b.ActorID,b.InboundID).Limit(1).Find(&old)
+		if row.Error != nil { return row.Error }
+		b.ID=0
+		b.Disabled=true
+		b.Revision=uuid.NewString()
+		if row.RowsAffected==1 {
+			if old.BotID==b.BotID && old.Transport==b.Transport { return nil }
+			// A changed destination must be explicitly re-enabled.
+			if err:=cancelPendingDelivery(tx,old,"delivery settings changed");err!=nil { return err }
+		}
+		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name:"actor_id"},{Name:"inbound_id"}},DoUpdates: clause.AssignmentColumns([]string{"bot_id","host","transport","revision","disabled"})}).Create(&b).Error
+	})
+}
+
+func validDeliveryTransport(v string) bool { return v=="tcp" || v=="udp" || v=="both" }
+func deliveryNeedsUDP(v string) bool { return v=="udp" || v=="both" }
+func cancelPendingDelivery(tx *gorm.DB,b model.DeliveryBinding,reason string) error {
+	return tx.Model(&model.DeliveryJob{}).Where("actor_id = ? AND inbound_id = ? AND state = ?",b.ActorID,b.InboundID,"pending").Updates(map[string]any{"state":"canceled","reason":reason}).Error
+}
+
+// The worker and this operation share a mutex: after a disable succeeds no
+// further queued request can start. An already accepted Telegram message
+// cannot be recalled.
+func ToggleDeliveryBinding(id int, enabled bool) error {
+	deliveryMu.Lock()
+	defer deliveryMu.Unlock()
+	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+		var b model.DeliveryBinding
+		if err:=tx.First(&b,"id = ?",id).Error;err!=nil { return errors.New("assignment not found") }
+		if b.Disabled==!enabled { return nil }
+		if enabled {
+			var in model.Inbound
+			var actor model.User
+			var bot model.DeliveryBot
+			if tx.First(&in,"id = ?",b.InboundID).Error!=nil || in.Protocol!=model.OPENVPN || !in.Enable ||
+				tx.First(&actor,"id = ?",b.ActorID).Error!=nil || !actor.Enable || !actor.Can(model.PermCreateClient) ||
+				tx.First(&bot,"id = ?",b.BotID).Error!=nil || !validDeliveryTransport(b.Transport) {
+				return errors.New("assignment is unavailable")
+			}
+			if !actor.IsSuperAdmin {
+				var n int64
+				if tx.Model(&model.InboundAccess{}).Where("user_id = ? AND inbound_id = ?",b.ActorID,b.InboundID).Count(&n).Error!=nil || n==0 { return errors.New("operator has no inbound access") }
+			}
+			if deliveryNeedsUDP(b.Transport) {
+				var setting model.Setting
+				if tx.Where("key = ?",panelOpenVPNUDPKey(in.Id)).First(&setting).Error!=nil || setting.Value!="true" { return errors.New("enable OpenVPN UDP first") }
+			}
+		}
+		if err:=cancelPendingDelivery(tx,b,"automatic delivery disabled or changed");err!=nil { return err }
+		return tx.Model(&b).Updates(map[string]any{"disabled":!enabled,"revision":uuid.NewString()}).Error
+	})
 }
 
 func DeleteDeliveryBinding(id int) error {
 	deliveryMu.Lock()
 	defer deliveryMu.Unlock()
-	return database.GetDB().Delete(&model.DeliveryBinding{}, "id = ?",id).Error
+	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+		var b model.DeliveryBinding
+		if err:=tx.First(&b,"id = ?",id).Error;err!=nil { return err }
+		if err:=cancelPendingDelivery(tx,b,"assignment removed");err!=nil { return err }
+		return tx.Delete(&b).Error
+	})
 }
 
 func deliveryRecipient(comment string) (int64, bool) {
@@ -220,13 +276,13 @@ func deliveryAlert(key, detail string) {
 // This hook never calls Telegram or changes the existing addClient response.
 // Only a root-configured actor/inbound pair can initiate delivery. Never search
 // for the last-created user or send to an ID from an unrelated request.
-func EnqueueOpenVPNDelivery(actor int, posted *model.Inbound) {
+func EnqueueOpenVPNDelivery(actor int, posted *model.Inbound, requestHost string) {
 	if actor <= 0 || posted == nil || database.GetDB() == nil { return }
 	db := database.GetDB()
 	var b model.DeliveryBinding
 	binding := db.Where("actor_id = ? AND inbound_id = ?",actor,posted.Id).Limit(1).Find(&b)
 	if binding.Error != nil { logger.Warning("OpenVPN delivery binding lookup failed"); return }
-	if binding.RowsAffected != 1 { return }
+	if binding.RowsAffected != 1 || b.Disabled { return }
 	fail := func(reason string) { deliveryAlert(fmt.Sprintf("inbound-%d",posted.Id),fmt.Sprintf("OpenVPN delivery inbound %d: %s",posted.Id,reason)) }
 	var request struct { Clients []struct { Email string `json:"email"`; Comment string `json:"comment"`; SubID string `json:"subId"` } `json:"clients"` }
 	if json.Unmarshal([]byte(posted.Settings),&request) != nil || len(request.Clients) != 1 {
@@ -248,15 +304,23 @@ func EnqueueOpenVPNDelivery(actor int, posted *model.Inbound) {
 		}
 	}
 	if found == nil || (found.TgID != 0 && found.TgID != recipient) { fail("stored identity mismatch"); return }
+	requestHost = strings.TrimSpace(requestHost)
+	if host,_,err:=net.SplitHostPort(requestHost);err==nil { requestHost=host }
+	requestHost=strings.Trim(requestHost,"[]")
+	if net.ParseIP(requestHost)==nil && !deliveryHostFormat.MatchString(requestHost) { requestHost="" }
 	identity := deliveryIdentity(*found)
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d/%s",b.BotID,b.ActorID,b.InboundID,identity)))
-	job := model.DeliveryJob{ID:hex.EncodeToString(sum[:]),ActorID:actor,InboundID:in.Id,BotID:b.BotID,BindingRevision:b.Revision,Email:found.Email,Recipient:recipient,Identity:identity,State:"pending",NextAt:time.Now().UnixMilli()}
+	job := model.DeliveryJob{ID:hex.EncodeToString(sum[:]),ActorID:actor,InboundID:in.Id,BotID:b.BotID,BindingRevision:b.Revision,RequestHost:requestHost,Transport:b.Transport,Email:found.Email,Recipient:recipient,Identity:identity,State:"pending",NextAt:time.Now().UnixMilli()}
 	if err := db.Clauses(clause.OnConflict{DoNothing:true}).Create(&job).Error; err != nil { fail("delivery persistence failed") }
 }
 
 func finishDelivery(j model.DeliveryJob, state, reason string, next, message int64) {
+	finishDeliveryMessages(j,state,reason,next,message,0)
+}
+
+func finishDeliveryMessages(j model.DeliveryJob,state,reason string,next,message,second int64) {
 	if err := database.GetDB().Model(&model.DeliveryJob{}).Where("id = ? AND state = ?",j.ID,"sending").
-		Updates(map[string]any{"state":state,"reason":reason,"next_at":next,"message_id":message}).Error; err != nil {
+		Updates(map[string]any{"state":state,"reason":reason,"next_at":next,"message_id":message,"second_message_id":second}).Error; err != nil {
 		logger.Warning("OpenVPN delivery result storage failed")
 		return
 	}
@@ -289,7 +353,7 @@ func processOpenVPNDelivery(ctx context.Context) {
 	var bot model.DeliveryBot
 	var actor model.User
 	if db.Where("actor_id = ? AND inbound_id = ?",j.ActorID,j.InboundID).First(&b).Error != nil ||
-		b.BotID != j.BotID || b.Revision != j.BindingRevision || db.First(&bot,"id = ?",j.BotID).Error != nil ||
+		b.Disabled || b.BotID != j.BotID || b.Revision != j.BindingRevision || db.First(&bot,"id = ?",j.BotID).Error != nil ||
 		db.First(&actor,"id = ?",j.ActorID).Error != nil || !actor.Enable || !actor.Can(model.PermCreateClient) {
 		finishDelivery(j,"canceled","bot or delivery assignment changed",0,0); return
 	}
@@ -310,24 +374,29 @@ func processOpenVPNDelivery(ctx context.Context) {
 			(c.TgID == 0 || c.TgID == id) && (c.ExpiryTime <= 0 || c.ExpiryTime > now) { matches++ }
 	}
 	if matches != 1 { fail("account identity changed or account inactive"); return }
-	var ovpn OpenVpnService
-	var content string
-	if b.Transport == "udp" { content,err = ovpn.GeneratePanelUDPClientConfig(in,b.Host,j.Email) } else { content,err = ovpn.GenerateClientConfigForAccount(in,"tcp",b.Host,j.Email) }
-	if err != nil || !strings.Contains(content,"<auth-user-pass>") || len(content) > 2<<20 { fail("personal profile generation failed"); return }
+	transport:=j.Transport
+	host:=j.RequestHost
+	if transport=="" { // old queued jobs retain their original fallback.
+		transport=b.Transport
+		host=b.Host
+	}
+	if transport!=b.Transport || !validDeliveryTransport(transport) { fail("delivery transport changed"); return }
+	if deliveryNeedsUDP(transport) && !panelOpenVPNUDPEnabled(in.Id) { fail("OpenVPN UDP is not enabled"); return }
+	profiles,err:=deliveryProfiles(in,host,j.Email,transport)
+	if err!=nil { fail("personal profile generation failed"); return }
 	key, err := deliveryKey(false)
 	if err != nil { fail("encryption key unavailable"); return }
 	defer clear(key)
 	token, err := openDeliveryToken(key,bot.ID,bot.Ciphertext)
 	if err != nil { fail("bot token unavailable"); return }
-	var body bytes.Buffer
-	w := multipart.NewWriter(&body)
-	if err := w.WriteField("chat_id",strconv.FormatInt(j.Recipient,10)); err != nil { fail("document preparation failed"); return }
-	part, err := w.CreateFormFile("document","OpenVPN-"+b.Transport+".ovpn")
-	if err != nil { fail("document preparation failed"); return }
-	if _, err := io.WriteString(part,content); err != nil { fail("document preparation failed"); return }
-	if err := w.Close(); err != nil { fail("document preparation failed"); return }
-	res,status,err := deliveryTelegram(ctx,deliveryHTTP,token,"sendDocument",w.FormDataContentType(),&body)
-	if err == nil && status == 200 && res.OK && res.Result.MessageID > 0 { finishDelivery(j,"sent","",0,res.Result.MessageID); return }
+	method,contentType,body,err:=deliveryDocumentRequest(j.Recipient,profiles)
+	if err!=nil { fail("document preparation failed"); return }
+	res,status,err:=deliveryTelegram(ctx,deliveryHTTP,token,method,contentType,body)
+	if err==nil && status==200 && res.OK {
+		if first,second,ok:=deliveryMessageIDs(res.Result,len(profiles));ok {
+			finishDeliveryMessages(j,"sent","",0,first,second); return
+		}
+	}
 	// Only an explicit rate-limit response proves the message was not accepted.
 	if err == nil && status == 429 && !res.OK && res.ErrorCode == 429 {
 		if j.Attempts >= deliveryMaxAttempts { fail("Telegram rate limit; retry budget exhausted"); return }
@@ -338,6 +407,64 @@ func processOpenVPNDelivery(ctx context.Context) {
 	}
 	if err == nil && !res.OK && status >= 400 && status < 500 && res.ErrorCode == status { fail(fmt.Sprintf("Telegram rejected delivery (HTTP %d)",status)); return }
 	finishDelivery(j,"unknown","Telegram outcome unknown; automatic resend disabled",0,0)
+}
+
+type deliveryProfile struct { Transport,Content string }
+
+// Render both profiles before uploading either: if one is unavailable no
+// incomplete pair is sent. The normal renderer owns the endpoint selection.
+func deliveryProfiles(in *model.Inbound,host,email,transport string) ([]deliveryProfile,error) {
+	if !validDeliveryTransport(transport) { return nil,errors.New("invalid transport") }
+	protocols:=[]string{transport}
+	if transport=="both" { protocols=[]string{"tcp","udp"} }
+	var ovpn OpenVpnService
+	profiles:=make([]deliveryProfile,0,len(protocols))
+	for _,proto:=range protocols {
+		var content string
+		var err error
+		if proto=="udp" { content,err=ovpn.GeneratePanelUDPClientConfig(in,host,email) } else { content,err=ovpn.GenerateClientConfigForAccount(in,"tcp",host,email) }
+		if err!=nil || !strings.Contains(content,"<auth-user-pass>") || len(content)>2<<20 { return nil,errors.New("personal profile unavailable") }
+		profiles=append(profiles,deliveryProfile{Transport:proto,Content:content})
+	}
+	return profiles,nil
+}
+
+func deliveryDocumentRequest(recipient int64,profiles []deliveryProfile) (string,string,*bytes.Buffer,error) {
+	if len(profiles)<1 || len(profiles)>2 { return "","",nil,errors.New("invalid profile count") }
+	body:=new(bytes.Buffer)
+	w:=multipart.NewWriter(body)
+	if err:=w.WriteField("chat_id",strconv.FormatInt(recipient,10));err!=nil { return "","",nil,err }
+	method:="sendDocument"
+	if len(profiles)==2 {
+		method="sendMediaGroup"
+		media:=[]map[string]string{{"type":"document","media":"attach://tcp"},{"type":"document","media":"attach://udp"}}
+		payload,err:=json.Marshal(media)
+		if err!=nil { return "","",nil,err }
+		if err=w.WriteField("media",string(payload));err!=nil { return "","",nil,err }
+		if profiles[0].Transport!="tcp" || profiles[1].Transport!="udp" { return "","",nil,errors.New("invalid profile pair") }
+	}
+	for _,p:=range profiles {
+		if p.Transport!="tcp" && p.Transport!="udp" { return "","",nil,errors.New("invalid document transport") }
+		field:="document"
+		if len(profiles)==2 { field=p.Transport }
+		part,err:=w.CreateFormFile(field,"OpenVPN-"+strings.ToUpper(p.Transport)+".ovpn")
+		if err!=nil { return "","",nil,err }
+		if _,err=io.WriteString(part,p.Content);err!=nil { return "","",nil,err }
+	}
+	if err:=w.Close();err!=nil { return "","",nil,err }
+	return method,w.FormDataContentType(),body,nil
+}
+
+func deliveryMessageIDs(raw json.RawMessage,count int) (int64,int64,bool) {
+	type message struct { ID int64 `json:"message_id"` }
+	if count==1 {
+		var m message
+		if json.Unmarshal(raw,&m)!=nil || m.ID<=0 { return 0,0,false }
+		return m.ID,0,true
+	}
+	var ms []message
+	if count!=2 || json.Unmarshal(raw,&ms)!=nil || len(ms)!=2 || ms[0].ID<=0 || ms[1].ID<=0 || ms[0].ID==ms[1].ID { return 0,0,false }
+	return ms[0].ID,ms[1].ID,true
 }
 
 func RunOpenVPNDelivery(ctx context.Context) {

@@ -159,6 +159,7 @@ func TestLegacyHTTPContractFixture(t *testing.T) {
 				"GET panel/sales/delivery",
 				"POST panel/sales/delivery/bindings/delete",
 				"POST panel/sales/delivery/bindings/save",
+				"POST panel/sales/delivery/bindings/toggle",
 				"POST panel/sales/delivery/bots/add",
 				"POST panel/sales/delivery/bots/delete":
 				continue

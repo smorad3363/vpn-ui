@@ -14,7 +14,8 @@ type DeliveryBinding struct {
 	ActorID int `json:"actorId" gorm:"uniqueIndex:delivery_actor_inbound"`
 	InboundID int `json:"inboundId" gorm:"uniqueIndex:delivery_actor_inbound"`
 	BotID int64 `json:"botId" gorm:"index"`
-	Host string `json:"host"`
+	Host string `json:"-"` // Legacy pending-job fallback only.
+	Disabled bool `json:"disabled" gorm:"not null;default:false"`
 	Transport string `json:"transport"`
 	Revision string `json:"-"`
 }
@@ -25,6 +26,9 @@ type DeliveryJob struct {
 	InboundID int `json:"inboundId"`
 	BotID int64 `json:"botId" gorm:"index"`
 	BindingRevision string `json:"-"`
+	RequestHost string `json:"-"`
+	Transport string `json:"transport"`
+	SecondMessageID int64 `json:"-"`
 	Email string `json:"email"`
 	Recipient int64 `json:"-"`
 	Identity string `json:"-"`

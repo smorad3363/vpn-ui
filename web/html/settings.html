@@ -1,18 +1,18 @@
 {{ template "page/head_start" .}}
 <style>
-  .sales-delivery { display:grid; gap:16px; min-width:0; }
+  .sales-delivery { display:grid; gap:16px; min-width:0; color:var(--text); }
   .sales-delivery .sd-section { border:1px solid var(--border, #64748b55); border-radius:10px; padding:16px; min-width:0; }
   .sales-delivery .sd-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
-  .sales-delivery .sd-heading h3 { font-size:15px; font-weight:600; margin:0; }
+  .sales-delivery .sd-heading h3 { font-size:15px; font-weight:600; margin:0; color:var(--text); }
   .sales-delivery .sd-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
   .sales-delivery .sd-field { display:flex; flex-direction:column; gap:5px; min-width:0; margin:0; }
   .sales-delivery .sd-field label { font-weight:500; }
   .sales-delivery .sd-field .ant-select, .sales-delivery .sd-field .ant-input { width:100%; min-width:0; }
   .sales-delivery .sd-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:12px; border:1px solid var(--border,#64748b55); border-radius:8px; margin-bottom:8px; }
   .sales-delivery .sd-info { flex:1 1 190px; min-width:0; overflow-wrap:anywhere; }
-  .sales-delivery .sd-muted { color:var(--text-3,inherit); font-size:12px; margin:4px 0 0; overflow-wrap:anywhere; }
+  .sales-delivery .sd-muted { color:var(--text-2); font-size:12px; margin:4px 0 0; overflow-wrap:anywhere; }
   .sales-delivery .sd-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
-  .sales-delivery .sd-empty { padding:10px 0; color:var(--text-3,inherit); }
+  .sales-delivery .sd-empty { padding:10px 0; color:var(--text-2); }
   @media(max-width:640px) { .sales-delivery .sd-grid { grid-template-columns:minmax(0,1fr); } .sales-delivery .sd-section { padding:12px; } .sales-delivery .sd-actions .ant-btn { width:100%; } }
 </style>
 {{ template "page/head_end" .}}
@@ -305,7 +305,7 @@
       },
       recovery: { settings: null, bundles: [], busy: false, queued: false, uploadFiles: [], restore: null,
         notifications: null, savedNotifications: null, authorized: false },
-      delivery: { bots: [], bindings: [], jobs: [], actors: [], inbounds: [], token: '', description: '', busy: false, loading: false, error: '', binding: { actorId: null, inboundId: null, botId: null, host: '', transport: 'tcp' } },
+      delivery: { bots: [], bindings: [], jobs: [], actors: [], inbounds: [], token: '', description: '', busy: false, loading: false, error: '', editingId: null, binding: { actorId: null, inboundId: null, botId: null, transport: 'tcp' } },
       telegramBackupLink: new URLSearchParams(location.search).get('tab') === 'telegram',
       lang: LanguageManager.getLanguage(),
       inboundOptions: [],
@@ -487,12 +487,38 @@
         });
       },
       async saveDeliveryBinding() {
-        if (!window.confirm('Enable delivery for this API operator and inbound? Use a dedicated API operator for each sales bot. Disable the generic file in DDbot first.')) return;
-        await this.deliveryAction('/bindings/save', {...this.delivery.binding}, 'Delivery enabled');
+        if (!this.delivery.binding.actorId || !this.delivery.binding.inboundId || !this.delivery.binding.botId) return;
+        if (this.delivery.binding.transport !== 'tcp' && !this.deliveryUDPAvailable()) {
+          this.delivery.error = 'Enable OpenVPN UDP on the inbound first.';
+          return;
+        }
+        await this.deliveryAction('/bindings/save', {...this.delivery.binding}, 'Assignment saved. Review its delivery state.', () => this.resetDeliveryBinding());
+      },
+      async toggleDeliveryBinding(binding, enabled) {
+        if (enabled && !window.confirm('Enable automatic delivery? Disable the generic file in DDbot first.')) return;
+        await this.deliveryAction('/bindings/toggle', {id: binding.id, enabled}, enabled ? 'Delivery enabled' : 'Delivery disabled');
       },
       async deleteDeliveryBinding(id) {
-        if (!window.confirm('Disable this delivery assignment?')) return;
-        await this.deliveryAction('/bindings/delete', {id}, 'Delivery disabled');
+        if (!window.confirm('Remove this assignment? The bot token will remain registered.')) return;
+        await this.deliveryAction('/bindings/delete', {id}, 'Assignment removed');
+      },
+      deliveryUDPAvailable(id = this.delivery.binding.inboundId) {
+        const inbound = this.delivery.inbounds.find(x => x.id === id);
+        return !!(inbound && inbound.enabled && inbound.udpEnabled);
+      },
+      deliveryTransportLabel(transport) {
+        return transport === 'both' ? 'TCP + UDP' : (transport || '').toUpperCase();
+      },
+      changeDeliveryInbound(id) {
+        if (!this.deliveryUDPAvailable(id)) this.delivery.binding.transport = 'tcp';
+      },
+      editDeliveryBinding(binding) {
+        this.delivery.editingId = binding.id;
+        this.delivery.binding = {actorId: binding.actorId,inboundId: binding.inboundId,botId: binding.botId,transport: binding.transport};
+      },
+      resetDeliveryBinding() {
+        this.delivery.editingId = null;
+        this.delivery.binding = {actorId: null,inboundId: null,botId: null,transport: 'tcp'};
       },
       deliveryName(list, id, key) {
         const item = this.delivery[list].find(x => x.id === id);

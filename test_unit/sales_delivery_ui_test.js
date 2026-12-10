@@ -10,7 +10,8 @@ const request = require('../web/assets/js/sales-delivery.js');
   const routes = [
     ['/bots/add',{token:'fake-token',description:'demo'}],
     ['/bots/delete',{id:1}],
-    ['/bindings/save',{actorId:1,inboundId:2,botId:3,host:'vpn.example',transport:'tcp'}],
+    ['/bindings/save',{actorId:1,inboundId:2,botId:3,transport:'both'}],
+    ['/bindings/toggle',{id:1,enabled:false}],
     ['/bindings/delete',{id:1}]
   ];
   for (const [path,data] of routes) {
@@ -29,6 +30,12 @@ const request = require('../web/assets/js/sales-delivery.js');
   const template=fs.readFileSync('web/html/settings/panel/telegram.html','utf8');
   assert.match(template,/width:100%/);
   assert.match(template,/Token: •••/);
+  assert.match(template,/TCP \+ UDP/);
+  assert.doesNotMatch(template,/delivery\.binding\.host/);
+  assert.match(template,/toggleDeliveryBinding/);
+  const settings=fs.readFileSync('web/html/settings.html','utf8');
+  assert.match(settings,/sd-heading h3[^}]*color:var\(--text\)/);
+  assert.match(settings,/sd-muted[^}]*color:var\(--text-2\)/);
   assert.doesNotMatch(template,/bot\.ciphertext|bot\.token/);
   console.log('Sales delivery browser request contract passed');
 })().catch(err=>{console.error(err);process.exitCode=1;});

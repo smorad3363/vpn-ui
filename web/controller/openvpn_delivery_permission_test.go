@@ -28,6 +28,7 @@ func TestDeliveryRoutesRequireSuperAdmin(t *testing.T) {
 			{"POST", "/delivery/bots/delete"},
 			{"POST", "/delivery/bindings/save"},
 			{"POST", "/delivery/bindings/delete"},
+			{"POST", "/delivery/bindings/toggle"},
 		} {
 			req := httptest.NewRequest(route.method, "/panel/sales"+route.path, strings.NewReader("{}"))
 			req.Header.Set("X-Requested-With", "XMLHttpRequest")

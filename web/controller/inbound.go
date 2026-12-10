@@ -1117,7 +1117,7 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 		}
 	}
 	a.reconcileForInbounds(unionInboundIds(membershipIds, projected), needRestart)
-	service.EnqueueOpenVPNDelivery(currentUserId(c), data)
+	service.EnqueueOpenVPNDelivery(currentUserId(c), data, browserHost(c))
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientAddSuccess"), nil)
 }
 
