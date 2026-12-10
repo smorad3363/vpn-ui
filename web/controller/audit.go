@@ -29,7 +29,6 @@ func AuditRequests() gin.HandlerFunc {
 			return
 		}
 		id := uuid.NewString()
-		c.Set("audit.request_id", id)
 		started := time.Now()
 		capture := beginAPIDetail(c, started)
 		defer func() {

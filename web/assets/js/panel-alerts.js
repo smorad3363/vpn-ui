@@ -35,18 +35,15 @@
                 row.dataset.level = alert.severity;
                 const name = obj.names[String(alert.userId)];
                 const wallet = (obj.wallets || []).find(item => item.userId === alert.userId && item.unit === alert.unit);
-                if (wallet && alert.kind === 'balance') {
+                if (wallet) {
                     const balance = wallet.unit === 'bytes' ? (wallet.balance / 1024 ** 3).toFixed(2) + ' GB' : wallet.balance;
                     text('strong', [name, wallet.unit, drawer.dataset.remaining + ' ' + balance].filter(Boolean).join(' · '), row);
                 } else {
                     text('strong', alert.detail, row);
                 }
                 text('time', time.format(alert.at), row);
-                if (alert.occurrences > 1) text('small', '× ' + alert.occurrences, row);
-                if (alert.kind !== 'openvpn-order') {
-                    const link = text('a', drawer.dataset.title, row);
-                    link.href = alert.userId ? api + '?operator=' + alert.userId : drawer.dataset.telegram;
-                }
+                const link = text('a', drawer.dataset.title, row);
+                link.href = alert.userId ? api + '?operator=' + alert.userId : drawer.dataset.telegram;
                 if (!alert.seen) {
                     const mark = text('button', drawer.dataset.seen, row);
                     mark.type = 'button';

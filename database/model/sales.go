@@ -96,5 +96,4 @@ type PanelAlert struct {
 	Detail   string `json:"detail"`
 	At       int64  `json:"at"`
 	Seen     bool   `json:"seen"`
-	Occurrences int64 `json:"occurrences,omitempty" gorm:"not null;default:0"`
 }

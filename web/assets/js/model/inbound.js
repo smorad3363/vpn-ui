@@ -4519,7 +4519,6 @@ Inbound.OpenvpnSettings = class extends Inbound.Settings {
     tlsCryptFile = "",
     tlsCryptEnable = true,
     friendlyName = "",
-    strictPersonalProfiles = false,
   ) {
     super(protocol);
     this.udpEnable = false;
@@ -4541,7 +4540,6 @@ Inbound.OpenvpnSettings = class extends Inbound.Settings {
     // Profile name written into the exported .ovpn as `setenv FRIENDLY_NAME`,
     // which is what OpenVPN Connect lists the imported profile under.
     this.friendlyName = friendlyName;
-    this.strictPersonalProfiles = strictPersonalProfiles === true;
     this.dns1 = dns1;
     this.dns2 = dns2;
     this.mtu = mtu;
@@ -4600,7 +4598,6 @@ Inbound.OpenvpnSettings = class extends Inbound.Settings {
       json.tlsCryptFile ?? "",
       json.tlsCryptEnable ?? true,
       json.friendlyName ?? "",
-      json.strictPersonalProfiles === true,
     );
   }
 
@@ -4617,7 +4614,6 @@ Inbound.OpenvpnSettings = class extends Inbound.Settings {
       tlsCryptFile: this.tlsCryptFile,
       tlsCryptEnable: this.tlsCryptEnable,
       friendlyName: this.friendlyName,
-      ...(this.strictPersonalProfiles ? { strictPersonalProfiles: true } : {}),
       dns1: this.dns1,
       dns2: this.dns2,
       mtu: this.mtu,

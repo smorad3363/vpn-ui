@@ -1047,36 +1047,6 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	// A strict OpenVPN inbound serializes authenticated create requests before billing.
-	// Never hold this lock across the bot's separate, unidentified HTTP download.
-	stored, lookupErr := a.inboundService.GetInbound(data.Id)
-	strictOrder := lookupErr == nil && strictOpenVPNProfiles(stored)
-	if strictOrder {
-		release, queueErr := acquireOpenVPNRequest(c, data.Id)
-		if queueErr != nil {
-			openVPNOrderError(c, data.Id, http.StatusServiceUnavailable, "queue_wait", "OpenVPN order queue unavailable", 2)
-			return
-		}
-		defer release()
-		fresh, readErr := a.inboundService.GetInbound(data.Id)
-		if readErr != nil {
-			openVPNOrderError(c, data.Id, http.StatusServiceUnavailable, "inbound_read", "OpenVPN inbound unavailable", 3)
-			return
-		}
-		clients, readErr := a.inboundService.GetClients(fresh)
-		if readErr != nil {
-			openVPNOrderError(c, data.Id, http.StatusServiceUnavailable, "account_read", "OpenVPN account lookup failed", 3)
-			return
-		}
-		for _, email := range postedClientEmails(data) {
-			for _, client := range clients {
-				if strings.EqualFold(email, client.Email) {
-					openVPNOrderError(c, data.Id, http.StatusConflict, "duplicate_account", "OpenVPN account already exists; retry the identified download", 2)
-					return
-				}
-			}
-		}
-	}
 	// Prices the account against the reseller's balance, clamps the posted client to
 	// their limits, and RESERVES the bytes before the account exists. Inactive for an
 	// admin, who has no balance to reserve against.
@@ -1086,11 +1056,7 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 	// live account with nothing charged for it.
 	ticket, err := resellerService.PrepareClientCreate(session.GetLoginUser(c), data)
 	if err != nil {
-		if strictOrder {
-			openVPNOrderError(c, data.Id, http.StatusConflict, "create_rejected", "OpenVPN account creation rejected", 3)
-		} else {
-			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		}
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
 
@@ -1099,16 +1065,8 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 		// The reservation paid for an account that never landed. Give it back.
 		if rerr := resellerService.Rollback(ticket); rerr != nil {
 			logger.Warning("rolling back a reseller charge whose client write failed: ", rerr)
-			if strictOrder {
-				openVPNOrderError(c, data.Id, http.StatusInternalServerError, "rollback_failed", "OpenVPN account creation and balance rollback failed; review before retry", 4)
-				return
-			}
 		}
-		if strictOrder {
-			openVPNOrderError(c, data.Id, http.StatusConflict, "create_failed", "OpenVPN account creation failed", 3)
-		} else {
-			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		}
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
 	// Put the account on every requested inbound and re-project, so all of them
@@ -2483,27 +2441,9 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 		return
 	}
 
-	// Generic profiles remain available only when strict mode is disabled.
+	// The existing endpoint also serves generic profiles to older sales bots.
+	// An absent or empty optional email must not select any account.
 	email := strings.TrimSpace(c.Query("email"))
-	strict := strictOpenVPNProfiles(inbound)
-	if strict {
-		if email == "" {
-			openVPNOrderError(c, id, http.StatusConflict, "identity_missing", "OpenVPN account email is required for a personal profile", 4)
-			return
-		}
-		release, queueErr := acquireOpenVPNRequest(c, id)
-		if queueErr != nil {
-			openVPNOrderError(c, id, http.StatusServiceUnavailable, "queue_wait", "OpenVPN order queue unavailable", 2)
-			return
-		}
-		defer release()
-		// Reload after waiting; never use a stale client list.
-		inbound, err = a.inboundService.GetInbound(id)
-		if err != nil {
-			openVPNOrderError(c, id, http.StatusServiceUnavailable, "inbound_read", "OpenVPN inbound unavailable", 3)
-			return
-		}
-	}
 	var content string
 	if email == "" {
 		content, err = a.openvpnService.GenerateClientConfig(inbound, proto, browserHost(c))
@@ -2527,21 +2467,13 @@ func (a *InboundController) downloadOvpn(c *gin.Context) {
 			}
 		}
 		if !allowed {
-			if strict {
-				openVPNOrderError(c, id, http.StatusNotFound, "identity_unknown", "OpenVPN account not found", 4)
-			} else {
-				c.Status(http.StatusNotFound)
-			}
+			c.Status(http.StatusNotFound)
 			return
 		}
 		content, err = a.openvpnService.GenerateClientConfigForAccount(inbound, proto, browserHost(c), email)
 	}
 	if err != nil {
-		if strict {
-			openVPNOrderError(c, id, http.StatusInternalServerError, "profile_failed", "OpenVPN profile generation failed", 3)
-		} else {
-			jsonMsg(c, "Failed to generate client config", err)
-		}
+		jsonMsg(c, "Failed to generate client config", err)
 		return
 	}
 
