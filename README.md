@@ -101,7 +101,7 @@ This fork extends the upstream STARGATE-UI with additional account automation, s
 
 ### Fresh installation
 
-Run the installer on amd64 Linux with systemd. It checks the release's SHA-256 before changing the service. The current default is `v1.10.0-rc.8-ui.6`, which includes personal OpenVPN profiles, opt-in UDP in the panel, and live L2TP and OpenVPN account additions. To select the previous release explicitly, run the same installer with `sudo env VPNUI_RELEASE=v1.10.0-rc.8-ui.5 bash`.
+Run the installer on amd64 Linux with systemd. It checks the release's SHA-256 before changing the service. The installer selects the verified release published from `main`. To install a specific release, pass its tag with `sudo env VPNUI_RELEASE=<tag> bash`.
 
 ```bash
 curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash

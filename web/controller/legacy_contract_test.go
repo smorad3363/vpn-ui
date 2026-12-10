@@ -152,6 +152,12 @@ func TestLegacyHTTPContractFixture(t *testing.T) {
 				continue
 			}
 			// These new super-admin-only diagnostic controls are additive, not legacy bot routes.
+			switch route.Method + " " + strings.TrimPrefix(route.Path, base) {
+			case "GET panel/setting/ssl/inventory",
+				"POST panel/setting/ssl/inventory/import",
+				"POST panel/setting/ssl/inventory/apply-nginx":
+				continue
+			}
 			if !strings.HasPrefix(route.Path, base+"panel/setting/telegram/recovery") &&
 				route.Path != base+"panel/sales/requests/detail-settings" {
 				routes = append(routes, route.Method+" "+route.Path)

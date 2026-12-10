@@ -2,12 +2,14 @@
 """Exercise the real upgrade control flow in an isolated temp directory."""
 import os
 import pathlib
+import re
 import sqlite3
 import subprocess
 import tempfile
 import unittest
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "deploy.sh"
+DEFAULT_RELEASE = re.search(r'^RELEASE_TAG="\$\{VPNUI_RELEASE:-(v[^}]+)\}"$', SOURCE.read_text(), re.M)[1]
 
 def executable(path, text):
     path.write_text(text)
@@ -74,7 +76,7 @@ fi
 if [[ "$*" == *releases/latest/download/* || "$*" == *releases/download/*/stargate-ui-amd64* ]] &&
    [[ "$*" != *" -I"* && "$*" != *"-fsIL"* ]]; then
     while (( $# )); do
-        if [[ "$1" == "-o" ]]; then cp "$TEST_NEW" "$2"; exit; fi
+        if [[ "$1" == "-o" ]]; then printf 'download\n' >> "$TEST_TRACE"; cp "$TEST_NEW" "$2"; exit; fi
         shift
     done
 fi
@@ -129,7 +131,18 @@ esac
         self.assertEqual((snapshot / "database").read_bytes(), self.original_db)
         self.assertEqual((snapshot / "binary").read_bytes(), self.original_bin)
         self.assertEqual(self.state.read_text().strip(), "active")
-        self.assertIn("release: v1.10.0-rc.8-ui.6", r.stdout)
+        self.assertIn(f"release: {DEFAULT_RELEASE}", r.stdout)
+
+    def test_current_healthy_release_skips_download_and_restart(self):
+        self.bin.write_bytes(self.new.read_bytes())
+        self.menu.chmod(0o755)
+        r = self.deploy(VPNUI_RELEASE="v1.9.4.1")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("already current", r.stdout)
+        trace = self.trace.read_text()
+        self.assertNotIn("download", trace)
+        self.assertNotIn("stop ", trace)
+        self.assertFalse((self.dest / "backups").exists())
 
     def test_failed_upgrade_restores_previous_database_and_binary(self):
         r = self.deploy(fail=True)

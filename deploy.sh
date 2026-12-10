@@ -147,6 +147,65 @@ else
     act "mode:   ${GREEN}fresh install${R}"
 fi
 
+# The panel's systemd unit name, resolved LAZILY (once per call) rather than pinned
+# at the top of the script, because the answer changes underneath us: before the
+# download there may be no binary to ask, and `$DEST --systemd` further below writes
+# the unit under whatever name the operator configured. `info --get <field>` is the
+# stable CLI contract for shells (it needs root, which we already have) and prints the
+# very name the panel acts on. Anything it cannot answer — no binary, a DB it cannot
+# open — falls back to the default name, so a broken read degrades to the historical
+# behaviour instead of a `systemctl restart ""`.
+#
+# Deliberately NOT named panel_unit: stargate-ui.sh, sourced below for
+# obtain_letsencrypt_cert, defines a panel_unit() of its own that warns and returns
+# non-zero with no fallback. Sourcing would silently replace ours, and this set -e
+# script would then die at the restart on any host whose panel could not be read.
+unit_name() {
+    local u=""
+    if [[ -x "$DEST" ]]; then
+        u="$("$DEST" info --get systemdUnit 2>/dev/null | tr -d '[:space:]')" || u=""
+    fi
+    if [[ -n "$u" ]]; then printf '%s' "$u"; else printf '%s' "$UNIT_FALLBACK"; fi
+}
+
+if [[ "$MODE" == "update" ]]; then
+    upgrade_unit="$(unit_name)"
+    [[ "$upgrade_unit" =~ ^[a-zA-Z0-9_.@-]+$ ]] || die "Cannot resolve existing systemd unit."
+    [[ "$(systemctl show "$upgrade_unit" -p LoadState --value)" == "loaded" ]] || die "Existing service not loaded; refusing unsafe upgrade."
+    [[ "$(systemctl show "$upgrade_unit" -p ExecStart --value)" == *"$DEST"* ]] || die "Existing service uses a different binary path."
+    for envfile in "$DEST_DIR/.env" /etc/stargate-ui/.env; do
+        if [[ -f "$envfile" ]] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?VPNUI_DB_FOLDER[[:space:]]*=' "$envfile"; then
+            die "Custom DB location in $envfile; refusing automatic migration."
+        fi
+    done
+    if systemctl show "$upgrade_unit" -p Environment --value | grep -q 'VPNUI_DB_FOLDER='; then
+        die "Custom DB location in service environment; refusing automatic migration."
+    fi
+    if [[ -n "$(systemctl show "$upgrade_unit" -p EnvironmentFiles --value)" ]]; then
+        die "Custom service EnvironmentFiles; inspect DB path before migration."
+    fi
+fi
+
+expected=""
+if [[ -n "$RELEASE_TAG" ]]; then
+    command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required for pinned installation."
+    if [[ "$DL" == "curl" ]]; then
+        sums="$(curl -fsSL --retry 2 "$RELEASE_URL/SHA256SUMS")" || die "Could not download release checksums."
+    else
+        sums="$(wget -qO- "$RELEASE_URL/SHA256SUMS")" || die "Could not download release checksums."
+    fi
+    expected="$(awk -v asset="$ASSET" '$2 == asset || $2 == "*" asset { print $1 }' <<<"$sums")"
+    [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || die "Release checksum missing for $ASSET."
+fi
+
+# Keep an active installation running when its binary matches the published release.
+if [[ "$MODE" == "update" && -n "$expected" && "v$OLD_VER" == "$RELEASE_TAG" && -x "$MENU" ]] &&
+    systemctl is-active --quiet "$upgrade_unit" &&
+    printf '%s  %s\n' "$expected" "$DEST" | sha256sum --status -c -; then
+    ok "Installed release $RELEASE_TAG is already current."
+    exit 0
+fi
+
 # Millisecond clock for the transfer rates below. GNU date has %3N; a date
 # without it (busybox) falls back to whole seconds, which only coarsens the rate.
 now_ms() {
@@ -323,15 +382,7 @@ fetch_asset "$DL_URL" "$tmp" \
 # point owns a background job, so the download's signal handling ends here.
 trap - INT TERM
 
-if [[ -n "$RELEASE_TAG" ]]; then
-    command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required for pinned installation."
-    if [[ "$DL" == "curl" ]]; then
-        sums="$(curl -fsSL --retry 2 "$RELEASE_URL/SHA256SUMS")" || die "Could not download release checksums."
-    else
-        sums="$(wget -qO- "$RELEASE_URL/SHA256SUMS")" || die "Could not download release checksums."
-    fi
-    expected="$(awk -v asset="$ASSET" '$2 == asset || $2 == "*" asset { print $1 }' <<<"$sums")"
-    [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || die "Release checksum missing for $ASSET."
+if [[ -n "$expected" ]]; then
     printf '%s  %s\n' "$expected" "$tmp" | sha256sum --status -c - || die "Release checksum mismatch."
 fi
 
@@ -343,27 +394,6 @@ else
     [[ "$(head -c4 "$tmp")" == $'\x7fELF' ]] || die "downloaded file is not an ELF binary."
 fi
 ok "downloaded $(fmt_bytes "$DL_BYTES") in $(fmt_time "$DL_SECS")  (avg $(fmt_bytes "$DL_RATE")/s)"
-
-# The panel's systemd unit name, resolved LAZILY (once per call) rather than pinned
-# at the top of the script, because the answer changes underneath us: before the
-# download there may be no binary to ask, and `$DEST --systemd` further below writes
-# the unit under whatever name the operator configured. `info --get <field>` is the
-# stable CLI contract for shells (it needs root, which we already have) and prints the
-# very name the panel acts on. Anything it cannot answer — no binary, a DB it cannot
-# open — falls back to the default name, so a broken read degrades to the historical
-# behaviour instead of a `systemctl restart ""`.
-#
-# Deliberately NOT named panel_unit: stargate-ui.sh, sourced below for
-# obtain_letsencrypt_cert, defines a panel_unit() of its own that warns and returns
-# non-zero with no fallback. Sourcing would silently replace ours, and this set -e
-# script would then die at the restart on any host whose panel could not be read.
-unit_name() {
-    local u=""
-    if [[ -x "$DEST" ]]; then
-        u="$("$DEST" info --get systemdUnit 2>/dev/null | tr -d '[:space:]')" || u=""
-    fi
-    if [[ -n "$u" ]]; then printf '%s' "$u"; else printf '%s' "$UNIT_FALLBACK"; fi
-}
 
 # Install the binary (stop the unit first if we're upgrading in place).
 #
@@ -380,21 +410,6 @@ stop_unit_if_active() {
 # Upgrade an existing standard installation without rewriting its systemd unit,
 # settings, certificate paths or credentials. All destructive work is reversible.
 if [[ "$MODE" == "update" ]]; then
-    upgrade_unit="$(unit_name)"
-    [[ "$upgrade_unit" =~ ^[a-zA-Z0-9_.@-]+$ ]] || die "Cannot resolve existing systemd unit."
-    [[ "$(systemctl show "$upgrade_unit" -p LoadState --value)" == "loaded" ]] || die "Existing service not loaded; refusing unsafe upgrade."
-    [[ "$(systemctl show "$upgrade_unit" -p ExecStart --value)" == *"$DEST"* ]] || die "Existing service uses a different binary path."
-    for envfile in "$DEST_DIR/.env" /etc/stargate-ui/.env; do
-        if [[ -f "$envfile" ]] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?VPNUI_DB_FOLDER[[:space:]]*=' "$envfile"; then
-            die "Custom DB location in $envfile; refusing automatic migration."
-        fi
-    done
-    if systemctl show "$upgrade_unit" -p Environment --value | grep -q 'VPNUI_DB_FOLDER='; then
-        die "Custom DB location in service environment; refusing automatic migration."
-    fi
-    if [[ -n "$(systemctl show "$upgrade_unit" -p EnvironmentFiles --value)" ]]; then
-        die "Custom service EnvironmentFiles; inspect DB path before migration."
-    fi
     install -d -m 0700 "$BACKUP_DIR"
     snapshot="$(mktemp -d "$BACKUP_DIR/migration-XXXXXXXX")"
     chmod 0700 "$snapshot"

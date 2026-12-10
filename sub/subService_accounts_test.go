@@ -165,8 +165,8 @@ func TestGetSubsReportsAccountQuotaAcrossThreeInbounds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
-	if len(links) != 3 {
-		t.Fatalf("links = %d, want 3 (one per membership): %q", len(links), links)
+	if len(links) != 2 || !strings.HasPrefix(links[0], "vless://") || !strings.HasPrefix(links[1], "trojan://") {
+		t.Fatalf("want only the VLESS and Trojan links, got %q", links)
 	}
 
 	if traffic.Total != 100*gb {

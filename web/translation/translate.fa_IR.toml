@@ -954,6 +954,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "در حال استفاده"
+"inventoryPending" = "تنظیم شده، گواهی قبلی هنوز فعاله"
+"inventoryConfigured" = "تنظیم شده، استفادهٔ زنده تأیید نشده"
+"inventoryNoUse" = "استفاده‌ای پیدا نشد"
+"inventoryImport" = "وارد کردن گواهی"
+"inventoryApplyNginx" = "اعمال روی Nginx"
+"inventoryApplyPanel" = "اعمال تنظیمات پنل و اشتراک"
+"inventoryApply" = "اعمال"
+"inventorySelectSite" = "انتخاب سایت Nginx"
+"inventoryApplied" = "گواهی اعمال و تأیید شد"
+"inventoryPartial" = "بررسی بعضی مسیرهای گواهی کامل نبود. برای حذف باید مسیرهای گواهی سرویس‌ها بررسی شوند."
+"inventoryMissing" = "فایل گواهی در دسترس نیست"
 "noneTitle" = "هنوز گواهی ندارید"
 "noneDesc" = "این سرور با HTTP ساده در دسترس است، بنابراین مرورگرها هشدار می‌دهند. نشانی‌ای را که کاربران با آن به سرور می‌رسند بنویسید تا گواهی رایگان از Let's Encrypt بگیریم."
 "healthValid" = "تا {days} روز دیگر معتبر است"

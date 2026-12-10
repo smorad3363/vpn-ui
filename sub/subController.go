@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -123,6 +125,24 @@ func (a *SUBController) initRouter(g *gin.RouterGroup) {
 
 // subs handles HTTP requests for subscription links, returning either HTML page or base64-encoded subscription data.
 func (a *SUBController) subs(c *gin.Context) {
+	a.renderSubscription(c, c.Param("subid"), false)
+}
+
+var legacyOpenVPNSubID = regexp.MustCompile(`^[A-Za-z0-9_-]{16}$`)
+
+// legacyRootOpenVPN supports integrations that append the generated OpenVPN
+// subscription ID directly to the listener URL.
+func (a *SUBController) legacyRootOpenVPN(c *gin.Context) {
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		return
+	}
+	subID := strings.TrimPrefix(c.Request.URL.Path, "/")
+	if legacyOpenVPNSubID.MatchString(subID) {
+		a.renderSubscription(c, subID, true)
+	}
+}
+
+func (a *SUBController) renderSubscription(c *gin.Context, subId string, rootOpenVPN bool) {
 	// The HTML subscription page contains live account quota/expiry and must never
 	// be replayed from a browser or intermediary cache after a renewal. Raw
 	// subscription responses get the same policy through ApplyCommonHeaders below,
@@ -131,24 +151,19 @@ func (a *SUBController) subs(c *gin.Context) {
 	c.Writer.Header().Set("Pragma", "no-cache")
 	c.Writer.Header().Set("Expires", "0")
 
-	subId := c.Param("subid")
 	scheme, host, hostWithPort, hostHeader := a.subService.ResolveRequest(c)
-	subs, lastOnline, traffic, err := a.subService.GetSubs(subId, host)
-	// An empty link list is NOT an error: an account whose only inbounds are wg-c/awg
-	// has real usage and a real expiry to report, but no single-line raw form (its
-	// config comes from the Clash sub). Erroring here would hide the traffic/days page
-	// from exactly those accounts. GetSubs already errors when the subId matches nothing.
+	accept := c.GetHeader("Accept")
+	html := strings.Contains(strings.ToLower(accept), "text/html") || c.Query("html") == "1" || strings.EqualFold(c.Query("view"), "html")
+	sub, err := a.subService.loadSubscription(subId, host, html)
+	if rootOpenVPN && (err != nil || !sub.hasOpenVPN) {
+		return
+	}
+	// A subscription can consist entirely of profiles or manual VPN settings.
+	// Those accounts still have a subscriber page and a usage header.
 	if err != nil {
 		c.String(400, "Error!")
 	} else {
-		result := ""
-		for _, sub := range subs {
-			result += sub + "\n"
-		}
-
-		// If the request expects HTML (e.g., browser) or explicitly asked (?html=1 or ?view=html), render the info page here
-		accept := c.GetHeader("Accept")
-		if strings.Contains(strings.ToLower(accept), "text/html") || c.Query("html") == "1" || strings.EqualFold(c.Query("view"), "html") {
+		if html {
 			// Build page data in service
 			subURL, subJsonURL, subClashURL := a.subService.BuildURLs(scheme, hostWithPort, a.subPath, a.subJsonPath, a.subClashPath, subId)
 			if !a.jsonEnabled {
@@ -166,7 +181,7 @@ func (a *SUBController) subs(c *gin.Context) {
 			// individual account URL. This also keeps root-path subscriptions
 			// working and avoids sending the secret subId in every asset URL.
 			basePathStr := strings.TrimRight(basePath.(string), "/") + "/"
-			page := a.subService.BuildPageData(subId, hostHeader, traffic, lastOnline, subs, subURL, subJsonURL, subClashURL, basePathStr)
+			page := a.subService.BuildPageData(subId, hostHeader, sub.traffic, sub.lastOnline, sub.links, subURL, subJsonURL, subClashURL, basePathStr)
 			// OpenVPN and WireGuard cannot be set up from a link: the page offers their
 			// config files as downloads. Rendered only for the browser view, since a
 			// subscription client has no use for them.
@@ -196,6 +211,7 @@ func (a *SUBController) subs(c *gin.Context) {
 				"result":          page.Result,
 				"configs":         page.Configs,
 				"sshApps":         page.SSHApps,
+				"connections":     sub.connections,
 				"subGuideEnable":  a.subGuideEnable,
 				"subGuideText":    a.subGuideText,
 				"renewalEnable":   a.renewalEnable,
@@ -207,13 +223,26 @@ func (a *SUBController) subs(c *gin.Context) {
 		}
 
 		// Add headers
+		traffic := sub.traffic
 		header := fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", traffic.Up, traffic.Down, traffic.Total, traffic.ExpiryTime/1000)
 		profileUrl := a.subProfileUrl
 		if profileUrl == "" {
-			profileUrl = fmt.Sprintf("%s://%s%s", scheme, hostWithPort, c.Request.RequestURI)
+			requestURI := c.Request.RequestURI
+			if rootOpenVPN {
+				canonical := url.URL{
+					Path:     strings.TrimRight(a.subPath, "/") + "/" + subId,
+					RawQuery: c.Request.URL.RawQuery,
+				}
+				requestURI = canonical.RequestURI()
+			}
+			profileUrl = fmt.Sprintf("%s://%s%s", scheme, hostWithPort, requestURI)
 		}
 		a.ApplyCommonHeaders(c, header, a.updateInterval, a.subTitle, a.subSupportUrl, profileUrl, a.subAnnounce, a.subEnableRouting, a.subRoutingRules)
 
+		result := ""
+		if len(sub.links) > 0 {
+			result = strings.Join(sub.links, "\n") + "\n"
+		}
 		if a.subEncrypt {
 			c.String(200, base64.StdEncoding.EncodeToString([]byte(result)))
 		} else {

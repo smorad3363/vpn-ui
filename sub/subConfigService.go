@@ -315,8 +315,8 @@ func slugForFilename(s string) string {
 // RenderSalesConfig reuses the same profile renderers for authenticated exports
 // even on panels where the separate subscription listener is switched off.
 func RenderSalesConfig(subId, host string) ([]service.ConfigExport, error) {
-	subscriptions := NewSubService(false, "")
-	links, _, _, err := subscriptions.GetSubs(subId, host)
+	subscriptions := NewSubService(false, "-ieo")
+	sub, err := subscriptions.loadSubscription(subId, host, true)
 	if err != nil {
 		return nil, err
 	}
@@ -324,8 +324,25 @@ func RenderSalesConfig(subId, host string) ([]service.ConfigExport, error) {
 	for _, config := range subscriptions.ConfigFiles(subId, host) {
 		files = append(files, service.ConfigExport{Name: config.Filename, Content: config.Content})
 	}
-	if len(links) != 0 {
-		files = append(files, service.ConfigExport{Name: "connection-links.txt", Content: strings.Join(links, "\n") + "\n"})
+	if len(sub.links) != 0 {
+		files = append(files, service.ConfigExport{Name: "connection-links.txt", Content: strings.Join(sub.links, "\n") + "\n"})
+	}
+	if len(sub.connections) != 0 {
+		var details strings.Builder
+		for i, connection := range sub.connections {
+			if i != 0 {
+				details.WriteByte('\n')
+			}
+			fmt.Fprintf(&details, "%s%s\nHost = %s\nPort = %d\nUsername = %s\n",
+				connection.Protocol, labelSuffix(connection.Remark), connection.Host, connection.Port, connection.Username)
+			if connection.Password != "" {
+				fmt.Fprintf(&details, "Password = %s\n", connection.Password)
+			}
+			if connection.PSK != "" {
+				fmt.Fprintf(&details, "PSK = %s\n", connection.PSK)
+			}
+		}
+		files = append(files, service.ConfigExport{Name: "connection-details.txt", Content: details.String()})
 	}
 	return files, nil
 }

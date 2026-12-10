@@ -1,15 +1,8 @@
 name: Verify panel and build release
 on:
   push:
-    branches:
-      - codex/vpn-ui-1.10.0
-      - release/v1.10.0-rc.8
-      - release/v1.10.0-rc.8-ui.4
-      - release/v1.10.0-rc.8-ui.5
-      - release/v1.10.0-rc.8-ui.5-ovpn.1
-      - release/v1.10.0-rc.8-ui.5-udp.1
-      - release/v1.10.0-rc.8-ui.6
-      - release/v1.10.0-rc.8-ui.7
+    branches: [main]
+    paths: [config/version]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -157,118 +150,144 @@ jobs:
           name: stargate-ui-amd64
           path: build/out/stargate-ui-amd64
           if-no-files-found: error
-  candidate:
-    if: (github.ref == 'refs/heads/release/v1.10.0-rc.8' || startsWith(github.ref, 'refs/heads/release/v1.10.0-rc.8-ui.')) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+  publish:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: stargate-ui-amd64
           path: build/out
-      - name: Publish reviewed release candidate
+      - name: Publish verified release and update the standard installer
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           VERSION="v$(tr -d '[:space:]' < config/version)"
-          test "${GITHUB_REF_NAME#release/}" = "$VERSION"
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          echo "version=$VERSION" >>"$GITHUB_OUTPUT"
+          pinned="$(sed -n 's/^RELEASE_TAG="\${VPNUI_RELEASE:-\([^}]*\)}"$/\1/p' deploy.sh)"
+          [[ "$pinned" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          if [[ "$VERSION" == "$pinned" ]]; then
+            echo "The installer already selects $VERSION."
+            exit 0
+          fi
+          git fetch origin main
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main &&
+            git show origin/main:deploy.sh | grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-'"$VERSION"'}"'; then
+            echo "The installer already selects $VERSION."
+            exit 0
+          fi
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
           test -s build/out/stargate-ui-amd64
           (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
-          notes="$RUNNER_TEMP/release-notes.md"
-          install_ref=main
-          if [[ "$VERSION" == v1.10.0-rc.8-ui.7 ]]; then
-            cat >"$notes" <<'NOTES'
-          - L2TP replies retain the destination IPv4 address, including secondary addresses.
-          - Bundled xl2tpd uses the userspace data plane by default to avoid kernel L2TP regressions.
-          - Isolated multi-address regression runs against the bundled daemon before release.
+          if ! gh release view "$VERSION" >/dev/null 2>&1; then
+            notes="$RUNNER_TEMP/release-notes.md"
+            cat > "$notes" <<'NOTES'
+          The build passed the panel, legacy API, and installer regression suites.
+
+          ### Install or upgrade on Linux amd64
+
+          ```bash
+          curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
+          ```
           NOTES
-          elif [[ "$VERSION" == v1.10.0-rc.8-ui.6 ]]; then
-            cat >"$notes" <<'NOTES'
-          - Personal OpenVPN profiles include the selected account's credentials. Legacy generic TCP downloads keep their authentication prompt.
-          - Administrators can enable OpenVPN UDP per inbound in the panel. Existing API and subscription transport selection continue to use TCP.
-          - L2TP and OpenVPN account additions apply live within the current address pool.
-          NOTES
-          elif [[ "$VERSION" == v1.10.0-rc.8-ui.5* ]]; then
-            cat >"$notes" <<'NOTES'
-          - Adding L2TP and OpenVPN accounts applies their addresses and Xray routes live.
-          - OpenVPN keeps active leases when adding accounts to an existing address pool.
-          - Existing bot login and legacy HTTP API responses are covered by compatibility tests.
-          NOTES
-            case "$VERSION" in
-              *-ovpn.1)
-                install_ref=fix/openvpn-inline-auth
-                echo '- Preview of personal OpenVPN profiles with inline credentials.' >>"$notes"
-                ;;
-              *-udp.1)
-                install_ref=fix/openvpn-panel-only-udp
-                echo '- Preview of opt-in OpenVPN UDP in the panel.' >>"$notes"
-                ;;
-            esac
-          elif [[ "$VERSION" == v1.10.0-rc.8-ui.4 ]]; then
-            cat >"$notes" <<'NOTES'
-          - Adding an L2TP account updates IP assignment and Xray routing while existing sessions stay connected.
-          - The legacy add-client and inbound-update HTTP endpoints keep their existing contract.
-          NOTES
-          else
-            cat >"$notes" <<'NOTES'
-          - Restore one Telegram backup ZIP or all numbered parts and their manifest from panel settings.
-          - OpenVPN inbounds use TCP on their configured port, including after an upgrade or backup restore.
-          - Subscriber pages and the file API supply the OpenVPN profile without the synthetic Trojan entry.
-          NOTES
+            flags=(--latest)
+            if [[ "$VERSION" == *-* ]]; then flags=(--prerelease --latest=false); fi
+            gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS \
+              --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$notes" "${flags[@]}"
           fi
+          git fetch origin "refs/tags/$VERSION:refs/tags/$VERSION"
+          test "$(git rev-parse "$VERSION^{commit}")" = "$GITHUB_SHA"
+          gh release view "$VERSION" --json assets,isDraft > "$RUNNER_TEMP/published-release.json"
+          jq -e '(.isDraft | not) and ([.assets[].name] | sort == ["SHA256SUMS", "stargate-ui-amd64"])' \
+            "$RUNNER_TEMP/published-release.json"
+          gh release download "$VERSION" --pattern SHA256SUMS --output "$RUNNER_TEMP/published-SHA256SUMS"
+          (cd build/out && sha256sum --status -c "$RUNNER_TEMP/published-SHA256SUMS")
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+          python3 - "$pinned" "$VERSION" <<'PYCODE'
+          import sys
+          from pathlib import Path
 
-          printf '\n### Install or upgrade on Linux amd64\n\n```bash\ncurl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/%s/deploy.sh | sudo bash\n```\n' "$install_ref" >>"$notes"
-          printf '\nBuilt from %s. HTTP compatibility was tested using the legacy API contract.\n' "$GITHUB_SHA" >>"$notes"
-          gh release create "$VERSION" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" \
-            --title "$VERSION" --prerelease --latest=false --notes-file "$notes"
-
-      - name: Promote verified release to standard installer
-        if: github.ref == 'refs/heads/release/v1.10.0-rc.8'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION=v1.10.0-rc.8
-          gh release view "$VERSION" --json assets,targetCommitish --jq '.targetCommitish' | grep -Fx "$GITHUB_SHA"
-          gh release view "$VERSION" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets"
-          grep -Fx stargate-ui-amd64 "$RUNNER_TEMP/release-assets"
-          grep -Fx SHA256SUMS "$RUNNER_TEMP/release-assets"
-          git fetch origin refs/heads/main:refs/remotes/origin/main
-          git switch --detach origin/main
-          # Never overwrite concurrent installer changes or downgrade a newer release.
-          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.7}"' deploy.sh
-          git show "$GITHUB_SHA:deploy.sh" > deploy.sh
-          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8}"' deploy.sh
-          bash -n deploy.sh
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add deploy.sh
-          git commit -m "Promote verified RC8 to standard installer"
-          git push origin HEAD:refs/heads/main
-
-      - name: Promote verified L2TP release to standard installer
-        if: github.ref == 'refs/heads/release/v1.10.0-rc.8-ui.7'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION=v1.10.0-rc.8-ui.7
-          gh release view "$VERSION" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets"
-          grep -Fx stargate-ui-amd64 "$RUNNER_TEMP/release-assets"
-          grep -Fx SHA256SUMS "$RUNNER_TEMP/release-assets"
-          git fetch origin refs/heads/main:refs/remotes/origin/main
-          git switch --detach origin/main
-          git merge-base --is-ancestor "$GITHUB_SHA" HEAD
-          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8-ui.6}"' deploy.sh
-          sed -i 's/VPNUI_RELEASE:-v1\.10\.0-rc\.8-ui\.6}/VPNUI_RELEASE:-v1.10.0-rc.8-ui.7}/' deploy.sh
-          grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8-ui.7}"' deploy.sh
+          path = Path("deploy.sh")
+          text = path.read_text()
+          old = 'RELEASE_TAG="${VPNUI_RELEASE:-' + sys.argv[1] + '}"'
+          new = 'RELEASE_TAG="${VPNUI_RELEASE:-' + sys.argv[2] + '}"'
+          assert text.count(old) == 1
+          path.write_text(text.replace(old, new))
+          PYCODE
           bash -n deploy.sh
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add deploy.sh
-          git commit -m 'Promote verified L2TP release ui.7 to standard installer'
+          git commit -m "Promote verified $VERSION to standard installer"
           git push origin HEAD:refs/heads/main
+
+      - name: Retire the reviewed branches after publishing the consolidation
+        if: steps.release.outputs.version == 'v1.10.0-rc.8-ui.8'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(tr -d '[:space:]' < config/version)" = 1.10.0-rc.8-ui.8
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          git show origin/main:deploy.sh | grep -Fx 'RELEASE_TAG="${VPNUI_RELEASE:-v1.10.0-rc.8-ui.8}"'
+          reviewed="$RUNNER_TEMP/reviewed-branches"
+          cat >"$reviewed" <<'BRANCHES'
+          9408c5567186d7810641e56145257c61eb53034e refs/heads/backup/main-before-ui-20261208
+          df66edf84ff6d00d2116b8f1101263146b86119c refs/heads/backup/pre-stargate-20261204
+          844715501c484ce303b231015b8875372eea909d refs/heads/codex/vpn-ui-1.10.0
+          9e13dcf5a5cad18037b173d73c38849842fbaf7d refs/heads/docs/published-installer
+          22b40bde66f0f1ae80c797c989e4c04e98af8e88 refs/heads/fix/idempotent-deploy-cache
+          22936f22b74e61ea79624e4d1f18b5643a97111e refs/heads/fix/one-command-source-deploy
+          0f40028eee6cb278154ddd5bee298ddc51ec1291 refs/heads/fix/openvpn-bot-preview
+          90dd33db0d36c9038fd0bf5b28433db127c34a20 refs/heads/fix/openvpn-inline-auth
+          8563447e42557bec75cd5e121bb07e4407f637e7 refs/heads/fix/openvpn-panel-only-udp
+          9a069a43f103c4b2c65c7fd9644ef9fe7f2e5a12 refs/heads/fix/remove-synthetic-trojan
+          08c22246b67ec295eb8552af5bffd27e40283667 refs/heads/fix/subscription-blank-page-rc8
+          2f69dd59b5f5540ec3310abe6f3e075af6dae061 refs/heads/preview/certificate-manager
+          44bcb2b77daeb314979d59e4b1b1000ec76b399c refs/heads/preview/clients-responsive
+          844715501c484ce303b231015b8875372eea909d refs/heads/release/v1.10.0-rc.1
+          dafe4cd8065e8fd97a6ea4950e2f36d9ccd68049 refs/heads/release/v1.10.0-rc.2
+          e97f88ae5ae20e6e8a9395b260a3c79a25af6cb5 refs/heads/release/v1.10.0-rc.3
+          2b359c58e7566e5ca41edcd63b160693244abc82 refs/heads/release/v1.10.0-rc.4
+          88e16a064fbd8f6a260cb117cd5167775105953d refs/heads/release/v1.10.0-rc.5
+          4d6cf9c6f38686548bb5e2e300da6b96e91047a2 refs/heads/release/v1.10.0-rc.6
+          8fb43469a95ecab55ac70e93a34556c7101fefd8 refs/heads/release/v1.10.0-rc.7
+          a347f0307be3213720b03ce31728543e44a07386 refs/heads/release/v1.10.0-rc.8
+          d03e624f0e8921d339d7774ee43bdadc33830dbd refs/heads/release/v1.10.0-rc.8-ui.4
+          c7f34f9c592ab8091c4041e43f12691e126a3038 refs/heads/release/v1.10.0-rc.8-ui.5
+          90dd33db0d36c9038fd0bf5b28433db127c34a20 refs/heads/release/v1.10.0-rc.8-ui.5-ovpn.1
+          8563447e42557bec75cd5e121bb07e4407f637e7 refs/heads/release/v1.10.0-rc.8-ui.5-udp.1
+          b1d8c59fb4c7f19a6e8cdb91abdb024cf84697c4 refs/heads/release/v1.10.0-rc.8-ui.6
+          87766bbb89f1eba80bfe46bbc452f558883a73e0 refs/heads/release/v1.10.0-rc.8-ui.7
+          66678e38f380f4f6121b8bea1dd7a32882854ac9 refs/heads/replace/stargate-independent
+          BRANCHES
+          git ls-remote --heads origin | awk '$2 != "refs/heads/main" {print $1, $2}' | sort > "$RUNNER_TEMP/live-branches"
+          if [[ ! -s "$RUNNER_TEMP/live-branches" ]]; then exit 0; fi
+          sort "$reviewed" | diff -u - "$RUNNER_TEMP/live-branches"
+          leases=()
+          deletions=()
+          while read -r sha ref; do
+            git merge-base --is-ancestor "$sha" origin/main
+            leases+=("--force-with-lease=$ref:$sha")
+            deletions+=(":$ref")
+          done <"$reviewed"
+          for tag in v1.10.0-rc.8-ui.5-udp.1 v1.10.0-rc.8-ui.5-ovpn.1 v1.10.0-rc.8-ui.3-udp.1 v1.10.0-rc.8-ui.3-ovpn.2 v1.10.0-rc.8-ui.3-ovpn.1; do
+            notes="$RUNNER_TEMP/$tag.md"
+            gh release view "$tag" --json body --jq .body >"$notes"
+            sed -i -E "s#refs/heads/fix/openvpn-(panel-only-udp|inline-auth)/deploy.sh#refs/tags/$tag/deploy.sh#g" "$notes"
+            grep -F "refs/tags/$tag/deploy.sh" "$notes"
+            gh release edit "$tag" --notes-file "$notes"
+          done
+          git push --atomic "${leases[@]}" origin "${deletions[@]}"
+          test "$(git ls-remote --heads origin | cut -f2)" = refs/heads/main

@@ -53,6 +53,31 @@
      empty. Nothing here is sorted or paginated, so the table component
      would be carrying no weight.
      ==================================================================== -->
+<a-space v-if="ssl.inventoryEnabled" class="ssl-inventory-actions" wrap>
+    <a-button size="small" :loading="ssl.loading" :disabled="ssl.busy" @click="loadSslStatus">
+        <a-icon type="reload"></a-icon>{{ i18n "sales.refresh" }}
+    </a-button>
+    <a-button v-if="ssl.inventory" size="small" :disabled="ssl.busy" @click="restartPanel">
+        {{ i18n "pages.settings.ssl.inventoryApplyPanel" }}
+    </a-button>
+</a-space>
+<a-alert v-if="ssl.inventory && ssl.inventory.incomplete" type="warning" show-icon
+    message='{{ i18n "pages.settings.ssl.inventoryPartial" }}'></a-alert>
+<a-alert v-for="(missing, index) in ((ssl.inventory && ssl.inventory.missing) || [])" :key="'missing-' + index"
+    type="warning" show-icon message='{{ i18n "pages.settings.ssl.inventoryMissing" }}'
+    :description="missing.name + ' · ' + missing.path"></a-alert>
+
+<a-modal v-model="ssl.nginx.open" title='{{ i18n "pages.settings.ssl.inventoryApplyNginx" }}'
+    :ok-button-props="{ props: { disabled: !ssl.nginx.target } }" :confirm-loading="ssl.busy"
+    ok-text='{{ i18n "pages.settings.ssl.inventoryApply" }}' cancel-text='{{ i18n "cancel" }}' @ok="sslApplyNginx">
+    <a-select v-model="ssl.nginx.target" style="width: 100%"
+        placeholder='{{ i18n "pages.settings.ssl.inventorySelectSite" }}'>
+        <a-select-option v-for="site in ((ssl.inventory && ssl.inventory.nginxTargets) || [])" :key="site.id" :value="site.id">
+            [[ site.name ]]
+        </a-select-option>
+    </a-select>
+</a-modal>
+
 <div class="ssl-table" v-if="ssl.status && sslRows().length">
     <div class="ssl-grid">
 
@@ -86,6 +111,14 @@
                          the one certificate it is true of. -->
                     <a-tag v-if="row.chainIncomplete" color="orange">{{ i18n "pages.settings.ssl.chainLeafOnly" }}</a-tag>
                 </span>
+                <span v-if="row.path" class="ssl-inventory-path" :title="row.path" dir="ltr">[[ row.path ]]</span>
+                <div v-if="ssl.inventory" class="ssl-inventory-uses">
+                    <a-tag v-for="(usage, index) in row.uses" :key="index"
+                        :color="usage.state === 'serving' ? 'green' : usage.state === 'pending' ? 'orange' : 'blue'">
+                        [[ sslUseLabel(usage) ]] · [[ sslUseState(usage.state) ]]
+                    </a-tag>
+                    <small v-if="!row.uses.length">{{ i18n "pages.settings.ssl.inventoryNoUse" }}</small>
+                </div>
             </span>
 
             <!-- NICKNAME. The operator's own label, empty until they set one, and
@@ -96,7 +129,7 @@
             <span class="ssl-cell-nick">
                 <span class="ssl-nick" :class="{ 'ssl-nick-empty': !row.nickname }"
                     :title="row.nickname">[[ row.nickname ]]</span>
-                <a-tooltip :title="sslNicknameTip(row)">
+                <a-tooltip v-if="row.kind === 'managed'" :title="sslNicknameTip(row)">
                     <a-button size="small" class="ssl-nick-btn" :disabled="ssl.busy"
                         @click="sslEditNickname(row)">
                         <a-icon type="edit"></a-icon>
@@ -120,8 +153,9 @@
                  panel stops doing it unattended, which is a thing an operator
                  renewing through their own tooling genuinely wants. -->
             <span class="ssl-col-mid">
-                <a-switch size="small" :checked="row.autoRenew" :disabled="ssl.busy"
+                <a-switch v-if="row.kind === 'managed'" size="small" :checked="row.autoRenew" :disabled="ssl.busy"
                     :loading="ssl.busy" @change="sslToggleAutoRenew(row, $event)"></a-switch>
+                <span v-else>–</span>
             </span>
 
             <!-- THE TWO SWITCHES. Controlled, never v-model: the truth is the
@@ -129,27 +163,30 @@
                  it moved and not a moment before. A flick that is refused or
                  cancelled therefore snaps back on its own. -->
             <span class="ssl-col-mid">
-                <a-switch size="small" :checked="row.usedByPanel" :disabled="!row.assignable || ssl.busy"
+                <a-switch v-if="row.kind === 'managed'" size="small" :checked="row.usedByPanel" :disabled="!row.assignable || ssl.busy"
                     :loading="ssl.busy" @change="sslToggle(row, 'panel', $event)"></a-switch>
+                <span v-else>–</span>
             </span>
             <span class="ssl-col-mid">
-                <a-switch size="small" :checked="row.usedBySub" :disabled="!row.assignable || ssl.busy"
+                <a-switch v-if="row.kind === 'managed'" size="small" :checked="row.usedBySub" :disabled="!row.assignable || ssl.busy"
                     :loading="ssl.busy" @change="sslToggle(row, 'subscription', $event)"></a-switch>
+                <span v-else>–</span>
             </span>
 
-            <!-- ACTIONS. Every row is managed now: a certificate installed by the
-                 shell flows is taken over automatically rather than waiting behind
-                 a button, so there is no second kind of row to handle. -->
             <span class="ssl-cell-act">
                 <!-- trigger=click on purpose: an antd dropdown opens on HOVER by
                      default, which on a row of switches puts a menu over the
                      control the pointer was travelling to. -->
-                <a-dropdown :trigger="['click']" placement="bottomRight"
+                <a-dropdown v-if="row.kind === 'managed'" :trigger="['click']" placement="bottomRight"
                     :overlay-class-name="themeSwitcher.currentTheme">
                     <a-button size="small" class="ssl-menu-btn"><a-icon type="ellipsis"></a-icon></a-button>
                     <a-menu slot="overlay">
                         <a-menu-item :disabled="ssl.running" @click="sslAskRenew(row)">
                             <a-icon type="reload"></a-icon>{{ i18n "pages.settings.ssl.renew" }}
+                        </a-menu-item>
+                        <a-menu-item v-if="ssl.inventory && (ssl.inventory.nginxTargets || []).length"
+                            :disabled="ssl.busy" @click="sslOpenNginx(row)">
+                            <a-icon type="check"></a-icon>{{ i18n "pages.settings.ssl.inventoryApplyNginx" }}
                         </a-menu-item>
                         <a-menu-divider></a-menu-divider>
                         <a-menu-item :disabled="!row.deletable || ssl.busy" @click="sslConfirmDelete(row)">
@@ -157,6 +194,9 @@
                         </a-menu-item>
                     </a-menu>
                 </a-dropdown>
+                <a-button v-else-if="row.importable" size="small" :disabled="ssl.busy" @click="sslImport(row)">
+                    {{ i18n "pages.settings.ssl.inventoryImport" }}
+                </a-button>
             </span>
         </div>
     </div>

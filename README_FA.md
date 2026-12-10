@@ -101,10 +101,10 @@
 
 ### نصب روی سرور تازه
 
-دستور را روی سرور لینوکسی amd64 دارای systemd اجرا کنید. نصب‌کننده باینری همان نسخه را دانلود و صحت آن را بررسی می‌کند.
+دستور را روی سرور لینوکسی amd64 دارای systemd اجرا کنید. نصب‌کننده نسخهٔ تأییدشدهٔ منتشرشده از `main` را دانلود می‌کند و پیش از نصب، صحت باینری را بررسی می‌کند.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.4/deploy.sh | sudo env VPNUI_RELEASE=v1.10.0-rc.4 bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo bash
 ```
 
 ### ارتقای نصب فعلی Stargate
@@ -112,7 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.4/depl
 نصب‌کننده وجود باینری و دیتابیس فعلی را بررسی می‌کند و پیش از ارتقا از هر دو فایل نسخهٔ پشتیبان می‌گیرد.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/smorad3363/vpn-ui/v1.10.0-rc.4/deploy.sh | sudo env REQUIRE_EXISTING=1 VPNUI_RELEASE=v1.10.0-rc.4 bash
+curl -Ls https://raw.githubusercontent.com/smorad3363/vpn-ui/refs/heads/main/deploy.sh | sudo env REQUIRE_EXISTING=1 bash
 ```
 
 ## حذف پنل

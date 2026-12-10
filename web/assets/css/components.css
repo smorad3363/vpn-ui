@@ -1973,6 +1973,17 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 
 .settings-page .ssl-cell-act { text-align: end; }
 .settings-page .ssl-menu-btn { padding: 0 8px; }
+.settings-page .ssl-inventory-actions { margin-bottom: 12px; }
+.settings-page .ssl-inventory-path {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-xs); opacity: .8;
+}
+.settings-page .ssl-inventory-uses {
+  display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px;
+}
+.settings-page .ssl-inventory-uses .ant-tag {
+  height: auto; margin: 0; white-space: normal; overflow-wrap: anywhere;
+}
 
 /* NOTHING YET. A table with no rows teaches nothing, and this page is seen for
    the first time by someone who has never got a certificate before, so the empty

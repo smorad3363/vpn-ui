@@ -414,9 +414,7 @@ const AccountExport = {
       return ipsecOn ? (s.ipsecPsk || s.psk || '') : '';
     }
     // IKEv2 (psk auth mode): one shared secret for every device on the inbound, like
-    // L2TP's ipsecPsk. Without this branch a psk-mode account exported with NEITHER a
-    // password NOR a PSK, i.e. no usable credential at all (Go's own subscription card
-    // already includes it; see genConnectionCard's ikev2 case in sub/subService.go).
+    // L2TP's ipsecPsk. This is the credential for a PSK-only account.
     if ((dbInbound.protocol || '').toLowerCase() === Protocols.IKEV2) {
       const s = inbound.settings || {};
       return s.authMode === 'psk' ? (s.psk || '') : '';

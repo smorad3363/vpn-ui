@@ -954,6 +954,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "Şu anda kullanılıyor"
+"inventoryPending" = "Yapılandırıldı, önceki sertifika hâlâ sunuluyor"
+"inventoryConfigured" = "Yapılandırıldı, etkin sertifika doğrulanmadı"
+"inventoryNoUse" = "Kullanım tespit edilmedi"
+"inventoryImport" = "Sertifikayı içe aktar"
+"inventoryApplyNginx" = "Nginx üzerinde uygula"
+"inventoryApplyPanel" = "Panel ve abonelik ayarlarını uygula"
+"inventoryApply" = "Uygula"
+"inventorySelectSite" = "Nginx sitesini seç"
+"inventoryApplied" = "Sertifika uygulandı ve doğrulandı"
+"inventoryPartial" = "Bazı yollar kontrol edilemedi. Silmeden önce tüm hizmet başvuruları kontrol edilmelidir."
+"inventoryMissing" = "Sertifika dosyası eksik veya okunamıyor"
 "noneTitle" = "Henüz sertifika yok"
 "noneDesc" = "Bu sunucuya düz HTTP ile ulaşılıyor, bu yüzden tarayıcılar uyarı veriyor. Ulaşmak için kullanılan adresi yazın, Let's Encrypt'ten ücretsiz bir sertifika alalım."
 "healthValid" = "{days} gün daha geçerli"

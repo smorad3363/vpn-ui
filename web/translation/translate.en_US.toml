@@ -1236,6 +1236,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "Serving now"
+"inventoryPending" = "Configured, previous certificate still served"
+"inventoryConfigured" = "Configured, live certificate unverified"
+"inventoryNoUse" = "No use detected"
+"inventoryImport" = "Import certificate"
+"inventoryApplyNginx" = "Apply to Nginx"
+"inventoryApplyPanel" = "Apply panel and subscription settings"
+"inventoryApply" = "Apply"
+"inventorySelectSite" = "Select Nginx site"
+"inventoryApplied" = "Certificate applied and verified"
+"inventoryPartial" = "Some certificate paths could not be checked. Deletion requires a complete check of service references."
+"inventoryMissing" = "Certificate file missing or unreadable"
 "noneTitle" = "No certificate yet"
 "noneDesc" = "This server is reached over plain HTTP, so browsers warn about it. Type the address people use to reach it and we will get a free certificate from Let's Encrypt."
 "healthValid" = "Valid for {days} more days"

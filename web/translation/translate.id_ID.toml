@@ -954,6 +954,18 @@
 
 
 [pages.settings.ssl]
+"inventoryServing" = "Sedang digunakan"
+"inventoryPending" = "Dikonfigurasi, sertifikat sebelumnya masih disajikan"
+"inventoryConfigured" = "Dikonfigurasi, sertifikat aktif belum diverifikasi"
+"inventoryNoUse" = "Penggunaan tidak terdeteksi"
+"inventoryImport" = "Impor sertifikat"
+"inventoryApplyNginx" = "Terapkan ke Nginx"
+"inventoryApplyPanel" = "Terapkan pengaturan panel dan langganan"
+"inventoryApply" = "Terapkan"
+"inventorySelectSite" = "Pilih situs Nginx"
+"inventoryApplied" = "Sertifikat diterapkan dan diverifikasi"
+"inventoryPartial" = "Beberapa jalur tidak dapat diperiksa. Semua referensi layanan harus diperiksa sebelum penghapusan."
+"inventoryMissing" = "Berkas sertifikat hilang atau tidak dapat dibaca"
 "noneTitle" = "Belum ada sertifikat"
 "noneDesc" = "Server ini dijangkau lewat HTTP biasa, jadi peramban memperingatkannya. Ketik alamat yang dipakai untuk menjangkaunya dan kami akan mengambil sertifikat gratis dari Let's Encrypt."
 "healthValid" = "Masih berlaku {days} hari lagi"

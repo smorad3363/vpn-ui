@@ -201,6 +201,9 @@ const (
 // HTTP, which is the exact silent downgrade the store design exists to prevent.
 // The default profile is never deletable — it is where issuance lands.
 func DeleteSSLProfile(name string) error {
+	sslInventoryMu.Lock()
+	defer sslInventoryMu.Unlock()
+
 	name, err := NormalizeSSLProfile(name)
 	if err != nil {
 		return err
@@ -232,6 +235,12 @@ func DeleteSSLProfile(name string) error {
 	if len(inUse) > 0 {
 		return fmt.Errorf("%q is still served by %s — point those at another certificate first",
 			name, strings.Join(inUse, ", "))
+	}
+	if _, running := SSLIssuanceRunning(root); running {
+		return fmt.Errorf("%q has a certificate operation in progress", name)
+	}
+	if err := checkSSLProfileInventoryUsage(root); err != nil {
+		return err
 	}
 	if err := os.RemoveAll(root); err != nil {
 		return fmt.Errorf("removing certificate %q: %w", name, err)

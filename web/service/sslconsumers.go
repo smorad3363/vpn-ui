@@ -225,13 +225,27 @@ type SSLFanOutOptions struct {
 // consumer still serving the old certificate is exactly the state that produces
 // "the certificate renewed but my VPN still shows the old one".
 func ApplySSLConsumers(certPath string, opts SSLFanOutOptions, emit func(ProvisionStep)) {
+	sslInventoryMu.Lock()
+	var nginxCount int
+	for _, instance := range nginxSSLInstancesUsing(certPath) {
+		nginxCount++
+		err := nginxCheckSSLConfig(instance)
+		if err == nil {
+			err = nginxReloadSSL(instance)
+		}
+		emit(ProvisionStep{Name: "Nginx", OK: err == nil, Msg: sslApplyMsg(err, "Reloaded nginx to use the certificate at the managed path.")})
+	}
+	sslInventoryMu.Unlock()
+
 	consumers, err := ListSSLConsumers(certPath)
 	if err != nil {
 		emit(ProvisionStep{Name: "consumers", Msg: "Could not list the services using this certificate: " + err.Error()})
 		return
 	}
 	if len(consumers) == 0 {
-		emit(ProvisionStep{Name: "consumers", OK: true, Msg: "Nothing on this host is configured to use this certificate path yet."})
+		if nginxCount == 0 {
+			emit(ProvisionStep{Name: "consumers", OK: true, Msg: "Nothing on this host is configured to use this certificate path yet."})
+		}
 		return
 	}
 
