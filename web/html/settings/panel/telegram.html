@@ -133,7 +133,7 @@
             <div class="sd-heading"><h3>Delivery history</h3></div>
             <div class="sd-actions" style="margin-top:0;margin-bottom:12px">
               <a-tag color="green">Sent: [[ deliveryCount('sent') ]]</a-tag>
-              <a-tag color="orange">Failed: [[ deliveryCount('failed','unknown','canceled') ]]</a-tag>
+              <a-tag color="orange" >Unsuccessful: [[ deliveryCount('failed','unknown','canceled') ]]</a-tag>
               <a-tag color="blue">Pending: [[ deliveryCount('pending','sending') ]]</a-tag>
             </div>
             <a-collapse :default-active-key="[]" :bordered="false">
@@ -145,9 +145,10 @@
                     <p class="sd-muted" v-text="'@' + deliveryName('bots',job.botId,'username') + ' · ' + (job.requestHost || 'Unknown domain')"></p>
                     <p class="sd-muted" v-text="deliveryTransportLabel(job.transport) + ' · Attempts: ' + job.attempts + ' · ' + new Date(job.updatedAt).toLocaleString()"></p>
                     <p class="sd-muted" v-text="job.reason || 'No description available'"></p>
+                    <p v-if="job.state === 'failed' && !job.retryable" class="sd-muted">Original assignment changed or disabled; cannot safely retry.</p>
                   </div>
                   <a-tag color="orange">[[ job.state ]]</a-tag>
-                  <a-button v-if="job.state === 'failed'" size="small" :disabled="delivery.busy" @click="retryDelivery(job)">Retry</a-button>
+                  <a-button v-if="job.retryable" size="small" :disabled="delivery.busy" @click="retryDelivery(job)">Retry</a-button>
                 </div>
               </a-collapse-panel>
             </a-collapse>

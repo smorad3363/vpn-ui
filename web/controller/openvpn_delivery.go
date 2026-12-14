@@ -44,7 +44,16 @@ func deliveryList(c *gin.Context) {
 		inbounds=append(inbounds,struct { ID int `json:"id"`; Remark string `json:"remark"`; UDPEnabled bool `json:"udpEnabled"`; Enabled bool `json:"enabled"` }{in.Id,in.Remark,ovpn.PanelOpenVPNUDPEnabled(&in),in.Enable})
 	}
 	c.Header("Cache-Control","private, no-store")
-	jsonObj(c,gin.H{"bots":bots,"bindings":bindings,"jobs":jobs,"counts":counts,"actors":actors,"inbounds":inbounds},nil)
+	type deliveryLogRow struct { model.DeliveryJob; Retryable bool `json:"retryable"` }
+	logRows:=make([]deliveryLogRow,0,len(jobs))
+	for _,j:=range jobs {
+		retryable:=false
+		if j.State=="failed" && j.MessageID==0 && j.SecondMessageID==0 {
+			for _,b:=range bindings { if !b.Disabled && b.ActorID==j.ActorID && b.InboundID==j.InboundID && b.BotID==j.BotID && b.Revision==j.BindingRevision && (b.Domain=="" || b.Domain==j.RequestHost) { retryable=true;break } }
+		}
+		logRows=append(logRows,deliveryLogRow{j,retryable})
+	}
+	jsonObj(c,gin.H{"bots":bots,"bindings":bindings,"jobs":logRows,"counts":counts,"actors":actors,"inbounds":inbounds},nil)
 }
 
 func deliveryAddBot(c *gin.Context) {

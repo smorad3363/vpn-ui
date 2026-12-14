@@ -21,6 +21,9 @@ type DeliveryBinding struct {
 	Revision string `json:"-"`
 }
 
+// Domain routes are additive. Older binaries retain their original table and index.
+func (DeliveryBinding) TableName() string { return "delivery_routes" }
+
 type DeliveryJob struct {
 	ID string `json:"id" gorm:"primaryKey"`
 	ActorID int `json:"actorId"`
@@ -28,6 +31,7 @@ type DeliveryJob struct {
 	BotID int64 `json:"botId" gorm:"index"`
 	BindingRevision string `json:"-"`
 	RequestHost string `json:"requestHost"`
+	ProfileHost string `json:"-"`
 	Transport string `json:"transport"`
 	SecondMessageID int64 `json:"-"`
 	Email string `json:"email"`

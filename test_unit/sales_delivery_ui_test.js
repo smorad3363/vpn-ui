@@ -12,7 +12,8 @@ const request = require('../web/assets/js/sales-delivery.js');
     ['/bots/delete',{id:1}],
     ['/bindings/save',{actorId:1,inboundId:2,botId:3,transport:'both'}],
     ['/bindings/toggle',{id:1,enabled:false}],
-    ['/bindings/delete',{id:1}]
+    ['/bindings/delete',{id:1}],
+    ['/jobs/retry',{id:'job-1'}]
   ];
   for (const [path,data] of routes) {
     await request('/private/',path,data);

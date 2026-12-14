@@ -60,7 +60,7 @@ func normalizeDeliveryDomain(value string) string {
 }
 
 func telegramDeliveryReason(status int, description, token string) string {
-	description = strings.ReplaceAll(description, token, "[redacted]")
+	if token!="" { description = strings.ReplaceAll(description, token, "[redacted]") }
 	description = deliveryTokenInText.ReplaceAllString(description,"[redacted]")
 	description = strings.Join(strings.Fields(description)," ")
 	runes := []rune(description); if len(runes)>240 { description=string(runes[:240]) }
@@ -331,14 +331,24 @@ func deliveryBindingForHost(db *gorm.DB, actor, inbound int, host string) (*mode
 	domain:=normalizeDeliveryDomain(host)
 	for _, b:=range bindings { if b.Domain!="" && b.Domain==domain { return &b,nil } }
 	if len(bindings)==1 && bindings[0].Domain=="" { return &bindings[0],nil }
-	if len(bindings)>0 { deliveryAlert(fmt.Sprintf("domain-%d-%d",actor,inbound),fmt.Sprintf("OpenVPN delivery inbound %d: unknown request domain",inbound)) }
+	if len(bindings)>0 { if domain=="" { domain="[invalid or missing]" }; deliveryAlert(fmt.Sprintf("domain-%d-%d",actor,inbound),fmt.Sprintf("OpenVPN delivery inbound %d: unknown request domain %s",inbound,domain)) }
 	return nil,nil
+}
+
+// Keep the existing profile endpoint separate from actual HTTP host routing.
+func deliveryProfileHost(host string) string {
+	if domain:=normalizeDeliveryDomain(host);domain!="" { return domain }
+	host=strings.TrimSpace(host)
+	if h,_,err:=net.SplitHostPort(host);err==nil { host=h }
+	host=strings.Trim(host,"[]")
+	if net.ParseIP(host)==nil && !deliveryHostFormat.MatchString(host) { return "" }
+	return host
 }
 
 // This hook never calls Telegram or changes the existing addClient response.
 // Only a root-configured actor/inbound pair can initiate delivery. Never search
 // for the last-created user or send to an ID from an unrelated request.
-func EnqueueOpenVPNDelivery(actor int, posted *model.Inbound, requestHost string) {
+func EnqueueOpenVPNDelivery(actor int, posted *model.Inbound, requestHost string, profileHosts ...string) {
 	if actor <= 0 || posted == nil || database.GetDB() == nil { return }
 	db := database.GetDB()
 	var b model.DeliveryBinding
@@ -368,14 +378,13 @@ func EnqueueOpenVPNDelivery(actor int, posted *model.Inbound, requestHost string
 		}
 	}
 	if found == nil || (found.TgID != 0 && found.TgID != recipient) { fail("stored identity mismatch"); return }
-	requestHost = strings.TrimSpace(requestHost)
-	if host,_,err:=net.SplitHostPort(requestHost);err==nil { requestHost=host }
-	requestHost=strings.Trim(requestHost,"[]")
-	if net.ParseIP(requestHost)==nil && !deliveryHostFormat.MatchString(requestHost) { requestHost="" }
-	if domain:=normalizeDeliveryDomain(requestHost);domain!="" { requestHost=domain }
+	profileHost:=requestHost
+	if len(profileHosts)>0 { profileHost=profileHosts[0] }
+	profileHost=deliveryProfileHost(profileHost)
+	requestHost=deliveryProfileHost(requestHost)
 	identity := deliveryIdentity(*found)
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d/%s",b.BotID,b.ActorID,b.InboundID,identity)))
-	job := model.DeliveryJob{ID:hex.EncodeToString(sum[:]),ActorID:actor,InboundID:in.Id,BotID:b.BotID,BindingRevision:b.Revision,RequestHost:requestHost,Transport:b.Transport,Email:found.Email,Recipient:recipient,Identity:identity,State:"pending",NextAt:time.Now().UnixMilli()}
+	job := model.DeliveryJob{ID:hex.EncodeToString(sum[:]),ActorID:actor,InboundID:in.Id,BotID:b.BotID,BindingRevision:b.Revision,RequestHost:requestHost,ProfileHost:profileHost,Transport:b.Transport,Email:found.Email,Recipient:recipient,Identity:identity,State:"pending",NextAt:time.Now().UnixMilli()}
 	if err := db.Clauses(clause.OnConflict{DoNothing:true}).Create(&job).Error; err != nil { fail("delivery persistence failed") }
 }
 
@@ -441,7 +450,8 @@ func processOpenVPNDelivery(ctx context.Context) {
 	}
 	if matches != 1 { fail("account identity changed or account inactive"); return }
 	transport:=j.Transport
-	host:=j.RequestHost
+	host:=j.ProfileHost
+	if host=="" { host=j.RequestHost }
 	if transport=="" { // old queued jobs retain their original fallback.
 		transport=b.Transport
 		host=b.Host
@@ -561,7 +571,7 @@ func compactDeliveryHistory() {
 		var ids []string
 		if err:=tx.Model(&model.DeliveryJob{}).Where("updated_at < ? AND state IN ?",cutoff,[]string{"sent","failed","canceled","unknown"}).Pluck("id",&ids).Error;err!=nil { return err }
 		for _,id:=range ids {
-			if err:=tx.Model(&model.DeliveryJob{}).Where("id = ?",id).Updates(map[string]any{"state":"archived","email":"","recipient":0,"identity":"","reason":"","request_host":""}).Error;err!=nil { return err }
+			if err:=tx.Model(&model.DeliveryJob{}).Where("id = ?",id).Updates(map[string]any{"state":"archived","email":"","recipient":0,"identity":"","reason":"","request_host":"","profile_host":""}).Error;err!=nil { return err }
 			if err:=tx.Where("key = ?","openvpn-delivery/"+id).Delete(&model.PanelAlert{}).Error;err!=nil { return err }
 		}
 		return nil
