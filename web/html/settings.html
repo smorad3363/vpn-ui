@@ -305,7 +305,7 @@
       },
       recovery: { settings: null, bundles: [], busy: false, queued: false, uploadFiles: [], restore: null,
         notifications: null, savedNotifications: null, authorized: false },
-      delivery: { bots: [], bindings: [], jobs: [], actors: [], inbounds: [], token: '', description: '', busy: false, loading: false, error: '', editingId: null, binding: { actorId: null, inboundId: null, botId: null, transport: 'tcp' } },
+      delivery: { bots: [], bindings: [], jobs: [], counts: [], actors: [], inbounds: [], token: '', description: '', busy: false, loading: false, error: '', editingId: null, binding: { actorId: null, inboundId: null, botId: null, domain: '', transport: 'tcp' } },
       telegramBackupLink: new URLSearchParams(location.search).get('tab') === 'telegram',
       lang: LanguageManager.getLanguage(),
       inboundOptions: [],
@@ -458,7 +458,7 @@
         this.delivery.error = '';
         try {
           const obj = await salesDeliveryRequest(basePath, '');
-          for (const k of ['bots','bindings','jobs','actors','inbounds']) this.delivery[k] = Array.isArray(obj[k]) ? obj[k] : [];
+          for (const k of ['bots','bindings','jobs','counts','actors','inbounds']) this.delivery[k] = Array.isArray(obj[k]) ? obj[k] : [];
         } catch (e) { this.delivery.error = e.message; }
         finally { this.delivery.loading = false; }
       },
@@ -487,12 +487,12 @@
         });
       },
       async saveDeliveryBinding() {
-        if (!this.delivery.binding.actorId || !this.delivery.binding.inboundId || !this.delivery.binding.botId) return;
+        if (!this.delivery.binding.actorId || !this.delivery.binding.inboundId || !this.delivery.binding.botId || !this.delivery.binding.domain.trim()) return;
         if (this.delivery.binding.transport !== 'tcp' && !this.deliveryUDPAvailable()) {
           this.delivery.error = 'Enable OpenVPN UDP on the inbound first.';
           return;
         }
-        await this.deliveryAction('/bindings/save', {...this.delivery.binding}, 'Assignment saved. Review its delivery state.', () => this.resetDeliveryBinding());
+        await this.deliveryAction('/bindings/save', {...this.delivery.binding, id: this.delivery.editingId || 0, domain: this.delivery.binding.domain.trim()}, 'Assignment saved. Review its delivery state.', () => this.resetDeliveryBinding());
       },
       async toggleDeliveryBinding(binding, enabled) {
         if (enabled && !window.confirm('Enable automatic delivery? Disable the generic file in DDbot first.')) return;
@@ -501,6 +501,13 @@
       async deleteDeliveryBinding(id) {
         if (!window.confirm('Remove this assignment? The bot token will remain registered.')) return;
         await this.deliveryAction('/bindings/delete', {id}, 'Assignment removed');
+      },
+      deliveryCount(...states) {
+        return this.delivery.counts.filter(x => states.includes(x.state)).reduce((n,x) => n + Number(x.count || 0),0);
+      },
+      async retryDelivery(job) {
+        if (!window.confirm('Retry this confirmed failed delivery using its original bot and customer?')) return;
+        await this.deliveryAction('/jobs/retry', {id: job.id}, 'Retry queued');
       },
       deliveryUDPAvailable(id = this.delivery.binding.inboundId) {
         const inbound = this.delivery.inbounds.find(x => x.id === id);
@@ -514,7 +521,7 @@
       },
       editDeliveryBinding(binding) {
         this.delivery.editingId = binding.id;
-        this.delivery.binding = {actorId: binding.actorId,inboundId: binding.inboundId,botId: binding.botId,transport: binding.transport};
+        this.delivery.binding = {actorId: binding.actorId,inboundId: binding.inboundId,botId: binding.botId,domain: binding.domain || '',transport: binding.transport};
       },
       resetDeliveryBinding() {
         this.delivery.editingId = null;

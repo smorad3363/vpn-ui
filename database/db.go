@@ -71,6 +71,10 @@ func initModels() error {
 			return err
 		}
 	}
+	// The old uniqueness constraint prevented two domains sharing an API operator and inbound.
+	if db.Migrator().HasIndex(&model.DeliveryBinding{}, "delivery_actor_inbound") {
+		if err := db.Migrator().DropIndex(&model.DeliveryBinding{}, "delivery_actor_inbound"); err != nil { return err }
+	}
 	return nil
 }
 
