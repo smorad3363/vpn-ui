@@ -18,7 +18,7 @@ assert(!vm.computed.narrowClients.call({clientsWidth:1400}));
 assert(html.includes('v-if="!narrowClients"'));
 assert(!html.includes(':scroll="{ x: 1100 }"'));
 assert(html.includes('v-else class="bo-client-cards"'));
-assert((html.match(/template "component\/clientsMembershipList"/g)||[]).length === 2);
+assert((html.match(/template "component\/clientsMembershipList"/g)||[]).length === 1);
 assert(css.includes('min-width:44px;min-height:44px'));
 const methods = vm.methods;
 let downloaded, shown, copied;
@@ -29,7 +29,7 @@ const record = {id:1,isOpenvpn:true,toInbound:()=>({settings:{tcpEnable:true}})}
 const ctx = {accountInbounds:()=>[record], accountClientIn:()=>[{email:'test'}],showAccountInfo:()=>{shown=true;},$message:{error:e=>{throw Error(e);}},hasDirectOpenvpn:methods.hasDirectOpenvpn};
 const sharedMenu = html.match(/\{\{ define "component\/clientsSecondaryActions" \}\}([\s\S]*?)\{\{ end \}\}/)[1];
 assert.deepStrictEqual([...sharedMenu.matchAll(/<a-menu-item key="([^"]+)"/g)].map(m=>m[1]),['exportTxt','exportPdf','reset','delete']);
-assert.strictEqual((html.match(/template "component\/clientsSecondaryActions"/g)||[]).length,2);
+assert.strictEqual((html.match(/template "component\/clientsSecondaryActions"/g)||[]).length,1);
 assert(!/<a-menu-item key="(?:edit|sub|freeze)"/.test(html));
 assert(methods.hasDirectOpenvpn.call(ctx,row,record));
 assert(!methods.hasDirectOpenvpn.call(ctx,{...row,memberships:[{},{}]},record));
@@ -40,18 +40,20 @@ const icons = fs.readFileSync('web/html/component/clientActionIcons.html','utf8'
 assert(icons.includes(':exclude-tcp="hasDirectOpenvpn(row, record)"'));
 let downloadComponent;
 new Function('Vue',icons.slice(icons.indexOf('<script>')+8,icons.indexOf('</script>')))({component:(name,options)=>{downloadComponent=options;}});
-const transports = downloadComponent.computed.transports;
+const transports = function(ctx) { return downloadComponent.computed.transports.call({udpEnabled:true,card:false,...ctx}); };
 const both = {toInbound:()=>({settings:{tcpEnable:true,udpEnable:true}})};
-assert.deepStrictEqual(transports.call({record:both,excludeTcp:true}),['udp']);
-assert.deepStrictEqual(transports.call({record:both,excludeTcp:false}),['udp','tcp']);
+assert.deepStrictEqual(transports({record:both,excludeTcp:true}),['udp']);
+assert.deepStrictEqual(transports({record:both,excludeTcp:false}),['udp','tcp']);
 // The browser-only UDP download is independent of the public inbound flags.
 // A false/absent udpEnable remains the legacy TCP-only API advertisement;
 // the private endpoint enforces whether the UDP daemon is enabled.
-assert.deepStrictEqual(transports.call({record,excludeTcp:true}),['udp']);
-assert.deepStrictEqual(transports.call({record,excludeTcp:false}),['udp','tcp']);
+assert.deepStrictEqual(transports({record,excludeTcp:true}),['udp']);
+assert.deepStrictEqual(transports({record,excludeTcp:false}),['udp','tcp']);
+assert.deepStrictEqual(transports({record:both,card:true,udpEnabled:true}),['tcp','udp']);
+assert.deepStrictEqual(transports({record:both,card:true,udpEnabled:false}),['tcp']);
 const legacyTcpOnly = {toInbound:()=>({settings:{tcpEnable:true,udpEnable:false}})};
-assert.deepStrictEqual(transports.call({record:legacyTcpOnly,excludeTcp:true}),['udp']);
-assert.deepStrictEqual(transports.call({record:legacyTcpOnly,excludeTcp:false}),['udp','tcp']);
+assert.deepStrictEqual(transports({record:legacyTcpOnly,excludeTcp:true}),['udp']);
+assert.deepStrictEqual(transports({record:legacyTcpOnly,excludeTcp:false}),['udp','tcp']);
 (async () => {
   await methods.quickConfig.call(ctx,row);
   assert.deepStrictEqual(downloaded,[1,'test','tcp']);
