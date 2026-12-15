@@ -109,22 +109,30 @@ verb 4
  first=client("labcli0","tcp")
  check(waitlog("labcli0","Initialization Sequence Completed"),"first client failed")
  second=client("labcli1","tcp")
- check(waitlog("labcli1","AUTH_FAILED"),"second TCP was not refused")
- check(first.poll() is None,"first TCP was disconnected")
+ # Let the genuine disconnect occur while the second TCP auth is deferred.
+ time.sleep(3)
+ check(second.poll() is None and not waitlog("labcli1","AUTH_FAILED",.2),"grace not applied")
+ stop(first)
+ check(waitlog("labcli1","Initialization Sequence Completed",15),"same-transport reconnect did not complete during grace")
+ first=second
  third=client("labcli2","udp")
- check(waitlog("labcli2","AUTH_FAILED"),"cross-transport dial was not refused")
+ check(waitlog("labcli2","AUTH_FAILED",30),"cross-transport dial was not refused after grace")
  check(first.poll() is None,"first TCP was disconnected by UDP")
  # Wait for the authoritative status snapshot and retry with a third TCP source port.
  deadline=time.monotonic()+25
  while time.monotonic()<deadline and "CLIENT_LIST\talice\t" not in (d/"run"/"status-1-tcp.log").read_text(): time.sleep(.25)
  check("CLIENT_LIST\talice\t" in (d/"run"/"status-1-tcp.log").read_text(),"incumbent absent from status snapshot")
  fourth=client("labcli3","tcp")
- check(waitlog("labcli3","AUTH_FAILED"),"second TCP after status refresh was not refused")
+ check(waitlog("labcli3","AUTH_FAILED",30),"second TCP after status refresh was not refused")
  check("previous active sessions" not in (d/"server-tcp.log").read_text(),"native eviction happened")
  check(first.poll() is None,"incumbent died")
- stop(first);time.sleep(.4)
  fifth=client("labcli4","udp")
+ time.sleep(3)
+ stop(first)
  check(waitlog("labcli4","Initialization Sequence Completed"),"new UDP after release was refused")
+ import json
+ v=json.loads((cfg/"reject-violations"/"alice").read_text())
+ check(v["total"]==2 and v["consecutive"]==0,"violation count or streak reset incorrect")
  passed=True
  print("PASS real panel hooks with OpenVPN and isolated RADIUS: first client survived TCP and UDP duplicate attempts; new UDP connected after release",flush=True)
 except Exception as e:

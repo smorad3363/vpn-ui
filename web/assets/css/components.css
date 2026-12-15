@@ -2421,3 +2421,9 @@ html[data-theme='ultra-dark'] .clients-page{--cl-card:#171a20;--cl-border:#51586
 .clients-page .bo-card-quota-head .bo-card-section-label{flex:none}
 .clients-page .bo-quota-limit{font-size:10px;line-height:1.4;color:var(--cl-secondary);font-variant-numeric:tabular-nums;text-align:end;min-width:0}
 .clients-page .bo-quota-limit.is-active{font-weight:650;color:var(--warn);background:var(--warn-weak);border-radius:4px;padding:2px 5px}
+
+/* OpenVPN reject policy: only shown for accounts with recorded violations. */
+.clients-page .bo-ovpn-violation{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;width:max-content;max-width:100%;margin-block:3px;padding:2px 7px;border-radius:6px;border:1px solid currentColor;color:#ad6800;background:rgba(250,173,20,.12);font-size:11px;line-height:18px;font-weight:600}
+.clients-page .bo-ovpn-violation.is-blocked{color:#d4380d;background:rgba(255,77,79,.12)}
+.dark .clients-page .bo-ovpn-violation{color:#ffc069}
+.dark .clients-page .bo-ovpn-violation.is-blocked{color:#ff7875}

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mhsanaei/3x-ui/v2/web/service"
 )
 
 func TestOvpnRejectBeforeNativeReplacement(t *testing.T) {
@@ -128,4 +130,29 @@ func TestOvpnSingleHookProcess(t *testing.T) {
 		os.Exit(1)
 	}
 	os.Exit(0)
+}
+
+func TestOvpnRejectViolationThreshold(t *testing.T) {
+ dir:=t.TempDir(); status:=t.TempDir();now:=time.Now()
+ for _,p:=range []string{"tcp","udp"}{
+  if e:=os.MkdirAll(filepath.Join(dir,"blocks-"+p),0700);e!=nil{t.Fatal(e)}
+  if e:=os.WriteFile(filepath.Join(dir,"blocks-"+p,"alice"),[]byte("255.255.255.0 10.2.0.2"),0600);e!=nil{t.Fatal(e)}
+  if e:=os.WriteFile(filepath.Join(dir,"strategy-"+p),[]byte("reject"),0600);e!=nil{t.Fatal(e)}
+ }
+ a,b:="tcp|192.0.2.1:1111","udp|192.0.2.1:2222"
+ if !ovpnSingleAdmission(dir,status,1,"tcp","alice",a,now){t.Fatal("first auth")}
+ if !ovpnSingleUpdate(dir,"tcp","alice",a,false,now){t.Fatal("first connect")}
+ if e:=os.WriteFile(filepath.Join(status,"status-1-tcp.log"),[]byte("CLIENT_LIST\talice\t192.0.2.1:1111\t10.3.0.2\nEND\n"),0600);e!=nil{t.Fatal(e)}
+ for i:=0;i<5;i++{
+  if got:=ovpnSingleTry(dir,status,1,"udp","alice",b,now,false);got!=ovpnOccupied{t.Fatal("not occupied",got)}
+  got:=ovpnSingleTry(dir,status,1,"udp","alice",b,now,true)
+  if (i<4 && got!=ovpnOccupied)||(i==4&&got!=ovpnBlocked){t.Fatal("wrong threshold",i,got)}
+ }
+ if !ovpnSingleAdmission(dir,status,1,"tcp","alice",a,now){t.Fatal("incumbent reauth denied")}
+ if !ovpnSingleUpdate(dir,"tcp","alice",a,true,now.Add(time.Second)){t.Fatal("release")}
+ if got:=ovpnSingleTry(dir,status,1,"udp","alice",b,now.Add(time.Second),true);got!=ovpnBlocked{t.Fatal("ban bypass",got)}
+ v,e:=service.ReadOpenVPNRejectViolation(dir,"alice");if e!=nil||v.Total!=5||v.Consecutive!=5||v.BlockedUntil!=now.Add(time.Hour).UnixMilli(){t.Fatal("wrong record",v,e)}
+ if !ovpnSingleAdmission(dir,status,1,"udp","alice",b,now.Add(time.Hour+time.Second)){t.Fatal("expired ban still active")}
+ if !ovpnSingleUpdate(dir,"udp","alice",b,false,now.Add(time.Hour+time.Second)){t.Fatal("connect after expiry")}
+ v,e=service.ReadOpenVPNRejectViolation(dir,"alice");if e!=nil||v.Total!=5||v.Consecutive!=0{t.Fatal("streak not reset",v,e)}
 }

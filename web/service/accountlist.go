@@ -2,6 +2,8 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
+	"time"
 	"sort"
 	"strconv"
 	"strings"
@@ -79,6 +81,7 @@ type AccountCredentials struct {
 
 // AccountRow is one line of the Clients table.
 type AccountRow struct {
+	OpenVPNReject *OpenVPNRejectViolation `json:"openvpnReject,omitempty"`
 	OriginBotID int64  `json:"originBotId"`
 	OriginBot   string `json:"originBot"`
 	Id          int    `json:"id"`
@@ -298,6 +301,19 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 			EffectiveSpeedUpBps:    rates[account.Email].up,
 			SpeedLimitPendingAfter: pending[account.Email],
 			Memberships:            mine, OwnedByReseller: owner[key],
+		}
+		// Read only the visible account's own OpenVPN memberships. Credentials
+		// and other accounts' violation records are never returned.
+		for _, m := range mine {
+			if m.Protocol != string(model.OPENVPN) || m.ClientId == "" { continue }
+			v, err := ReadOpenVPNRejectViolation(fmt.Sprintf("/etc/openvpn/server-%d", m.InboundId), m.ClientId)
+			if err != nil || v.Total == 0 { continue }
+			if v.BlockedUntil <= time.Now().UnixMilli() { v.BlockedUntil = 0 }
+			if row.OpenVPNReject == nil { row.OpenVPNReject = &v; continue }
+			row.OpenVPNReject.Total += v.Total
+			if v.Consecutive > row.OpenVPNReject.Consecutive { row.OpenVPNReject.Consecutive = v.Consecutive }
+			if v.BlockedUntil > row.OpenVPNReject.BlockedUntil { row.OpenVPNReject.BlockedUntil = v.BlockedUntil }
+			if v.LastViolation > row.OpenVPNReject.LastViolation { row.OpenVPNReject.LastViolation = v.LastViolation }
 		}
 		if len(mine) == 0 {
 			// Nothing serves it, so no settings blob carries its credentials and this

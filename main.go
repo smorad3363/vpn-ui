@@ -2177,11 +2177,7 @@ func openvpnAuth() {
 	}
 
 	if resp.Code == radius.CodeAccessAccept {
-		if !ovpnAdmitSingle(inboundId, username) {
-			fmt.Fprintln(os.Stderr, "OpenVPN reject: single-session admission denied")
-			os.Exit(1)
-		}
-		os.Exit(0) // Accept
+		os.Exit(ovpnDeferredAuth(inboundId, username))
 	}
 	os.Exit(1) // Reject
 }
@@ -3154,6 +3150,8 @@ func main() {
 		runCloudflare(os.Args[2:])
 	case "openvpn-auth":
 		openvpnAuth()
+	case "openvpn-auth-wait":
+		openvpnAuthWait()
 	case "openvpn-connect":
 		openvpnConnect()
 	case "openvpn-disconnect":

@@ -165,18 +165,34 @@ func ovpnSaveSingle(path string, s ovpnSingleState) bool {
 	return os.Rename(f.Name(), path) == nil
 }
 
+type ovpnAdmission int
+
+const (
+	ovpnDenied ovpnAdmission = iota
+	ovpnAllowed
+	ovpnOccupied
+	ovpnBlocked
+)
+
 func ovpnSingleAdmission(dir, statusDir string, id int, proto, user, peer string, now time.Time) bool {
+	return ovpnSingleTry(dir, statusDir, id, proto, user, peer, now, false) == ovpnAllowed
+}
+
+// A completed grace-period rejection is counted under the same lock as
+// admission. Unknown/corrupt state is never treated as a policy violation.
+func ovpnSingleTry(dir, statusDir string, id int, proto, user, peer string, now time.Time, count bool) ovpnAdmission {
 	enabled, valid := ovpnSinglePolicy(dir, proto, user)
 	if !valid {
-		return false
+		return ovpnDenied
 	}
 	if !enabled {
-		return true
+		return ovpnAllowed
 	}
 	if peer == "" {
-		return false
+		return ovpnDenied
 	}
-	return ovpnSingleLocked(dir, user, func(path string, state ovpnSingleState) bool {
+	decision := ovpnDenied
+	ok := ovpnSingleLocked(dir, user, func(path string, state ovpnSingleState) bool {
 		active := map[string]bool{}
 		stamps := map[string]time.Time{}
 		for _, p := range []string{"tcp", "udp"} {
@@ -193,20 +209,35 @@ func ovpnSingleAdmission(dir, statusDir string, id int, proto, user, peer string
 				active[k] = true
 			}
 		}
-		for k := range active {
-			if k != peer {
-				return false
-			}
-		}
-		if active[peer] {
+		violation, err := service.ReadOpenVPNRejectViolation(dir, user)
+		if err != nil { return false }
+		// Never revoke the established owner's TLS reauthentication, even
+		// during a temporary ban on new sessions.
+		if active[peer] && len(active) == 1 {
 			// Same established transport endpoint: TLS reauthentication, not a new device.
 			if state.Peer == peer && state.Active {
+				decision = ovpnAllowed
 				return true
 			}
 			state.Peer = peer
 			state.At = now
 			state.Active = true
+			decision = ovpnAllowed
 			return ovpnSaveSingle(path, state)
+		}
+		if violation.BlockedUntil > now.UnixMilli() {
+			decision = ovpnBlocked
+			return true
+		}
+		busy := func() bool {
+			decision = ovpnOccupied
+			if !count { return true }
+			violation.Record(now)
+			if violation.BlockedUntil > now.UnixMilli() { decision = ovpnBlocked }
+			return service.SaveOpenVPNRejectViolation(dir, user, violation) == nil
+		}
+		for k := range active {
+			if k != peer { return busy() }
 		}
 		ttl := ovpnAuthPendingTTL
 		if state.Active {
@@ -217,17 +248,22 @@ func ovpnSingleAdmission(dir, statusDir string, id int, proto, user, peer string
 			ownerProto, _, _ := strings.Cut(state.Peer, "|")
 			stamp := stamps[ownerProto]
 			if stamp.IsZero() || now.Sub(stamp) > ovpnAuthStatusGrace || stamp.Before(state.At) {
-				return state.Peer == peer
+				if state.Peer == peer { decision = ovpnAllowed; return true }
+				return busy()
 			}
 		}
 		if state.Peer != "" && now.Sub(state.At) < ttl {
-			return state.Peer == peer
+			if state.Peer == peer { decision = ovpnAllowed; return true }
+				return busy()
 		}
 		state.Peer = peer
 		state.At = now
 		state.Active = false
+		decision = ovpnAllowed
 		return ovpnSaveSingle(path, state)
 	})
+	if !ok { return ovpnDenied }
+	return decision
 }
 
 func ovpnSingleUpdate(dir, proto, user, peer string, release bool, now time.Time) bool {
@@ -262,6 +298,16 @@ func ovpnSingleUpdate(dir, proto, user, peer string, release bool, now time.Time
 		} else {
 			if state.Peer != peer {
 				return false
+			}
+			// A successfully established new session breaks the consecutive
+			// rejection streak, not a mere TLS reauthentication.
+			if !state.Active {
+				v, err := service.ReadOpenVPNRejectViolation(dir, user)
+				if err != nil { return false }
+				if v.Consecutive != 0 && v.BlockedUntil <= now.UnixMilli() {
+					v.Consecutive = 0
+					if service.SaveOpenVPNRejectViolation(dir, user, v) != nil { return false }
+				}
 			}
 			state.Active = true
 			state.At = now
