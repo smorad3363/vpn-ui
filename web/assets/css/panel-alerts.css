@@ -3,7 +3,7 @@
 .panel-alert-critical {color:#b62035;border-color:#c53148}
 #panel-alerts {color:var(--text);background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--radius-xl);padding:16px;box-sizing:border-box;width:min(460px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:85dvh;margin:12px 12px auto auto;overflow:auto}
 #panel-alerts::backdrop {background:#0005}
-#panel-alerts header {display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:1;background:var(--surface);padding-block:4px}
+#panel-alerts header {display:grid;gap:10px;position:sticky;top:0;z-index:1;background:var(--surface);padding-block:4px}
 #panel-alert-close {flex-shrink:0;min-height:36px}
 #panel-alerts:not([open]) {display:none}
 #panel-alerts h2 {margin:0;color:inherit;font-size:1.04rem}
@@ -13,3 +13,19 @@
 .panel-alert-row button {width:max-content}
 
 @media(max-width:700px){.panel-alert-bell{min-height:44px}#panel-alerts{margin:8px auto auto;max-width:calc(100vw - 16px)}}
+
+#panel-alerts [hidden]{display:none!important}
+.panel-alert-heading,.panel-alert-toolbar,.panel-alert-tabs,#panel-alert-pages{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.panel-alert-heading,#panel-alert-pages{justify-content:space-between}
+.panel-alert-toolbar{justify-content:space-between;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.panel-alert-tabs .ant-btn{min-height:36px;border-color:var(--border-strong);color:var(--text-2)}
+.panel-alert-tabs .ant-btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-weak);font-weight:600}
+.panel-alert-tabs span{margin-inline-start:4px;font-variant-numeric:tabular-nums}
+#panel-alert-mark-all{min-height:36px;font-size:12px;white-space:normal}
+#panel-alerts .ant-btn:disabled{opacity:.55;cursor:not-allowed}
+#panel-alert-error{margin:0;color:var(--error);font-size:12px;overflow-wrap:anywhere}
+.panel-alert-empty{padding:24px 8px;text-align:center;color:var(--text-2)}
+.panel-alert-row.is-archived{border-inline-start-color:var(--border-strong);opacity:.85}
+.panel-alert-row-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#panel-alert-pages{border-top:1px solid var(--border);padding-top:10px;font-size:12px;color:var(--text-2)}
+@media(max-width:700px){.panel-alert-tabs .ant-btn,#panel-alert-mark-all,#panel-alert-pages .ant-btn{min-height:44px}}
