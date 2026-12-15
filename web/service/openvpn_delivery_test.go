@@ -126,7 +126,7 @@ func TestDeliveryDisablePreservesAssignmentAndCancelsPending(t *testing.T) {
 	db:=database.GetDB()
 	b:=model.DeliveryBinding{ActorID:1,InboundID:1,BotID:100,Transport:"both",Revision:"old"}
 	if err:=db.Create(&b).Error;err!=nil { t.Fatal(err) }
-	job:=model.DeliveryJob{ID:"pending-test",ActorID:1,InboundID:1,BotID:100,State:"pending"}
+	job:=model.DeliveryJob{ID:"pending-test",ActorID:1,InboundID:1,BotID:100,State:"pending",BindingRevision:"old"}
 	if err:=db.Create(&job).Error;err!=nil { t.Fatal(err) }
 	if err:=ToggleDeliveryBinding(b.ID,false);err!=nil { t.Fatal(err) }
 	if err:=db.First(&b,b.ID).Error;err!=nil || !b.Disabled || b.Transport!="both" || b.BotID!=100 || b.Revision=="old" { t.Fatal("disable lost assignment") }
@@ -181,4 +181,20 @@ func TestDeliveryAssignmentDefaultAndReenable(t *testing.T) {
 	if err:=SetDeliveryBinding(b);err!=nil { t.Fatal(err) }
 	if err:=db.First(&b,b.ID).Error;err!=nil || !b.Disabled || b.Transport!="both" { t.Fatal("changed assignment must be disabled") }
 	if err:=ToggleDeliveryBinding(b.ID,true);err!=nil { t.Fatal(err) }
+}
+
+func TestDeliveryDomainRouting(t *testing.T) {
+	logger.InitLogger(logging.CRITICAL)
+	if err:=database.InitDB(filepath.Join(t.TempDir(),"domain-routes.db"));err!=nil { t.Fatal(err) }
+	db:=database.GetDB()
+	for _,b:=range []model.DeliveryBinding{
+		{ActorID:1,InboundID:1,BotID:100,Domain:"javaher.example",Revision:"a",Transport:"tcp"},
+		{ActorID:1,InboundID:1,BotID:200,Domain:"umbrella.example",Revision:"b",Transport:"tcp"},
+	} { if err:=db.Create(&b).Error;err!=nil { t.Fatal(err) } }
+	for host,want:=range map[string]int64{"JAVAHER.example:5020":100,"umbrella.example":200,"unknown.example":0,"umbrella.example.evil":0} {
+		got,err:=deliveryBindingForHost(db,1,1,host)
+		if err!=nil || (want==0 && got!=nil) || (want!=0 && (got==nil || got.BotID!=want)) { t.Fatalf("route %s: %v %v",host,got,err) }
+	}
+	if err:=db.Create(&model.DeliveryBinding{ActorID:1,InboundID:1,Domain:"umbrella.example",BotID:300}).Error;err==nil { t.Fatal("duplicate domain accepted") }
+	if reason:=telegramDeliveryReason(400,"Bad Request: chat not found","123456789:abcdefghijklmnopqrstuvwxyzABCD");!strings.Contains(reason,"chat not found") { t.Fatal(reason) }
 }

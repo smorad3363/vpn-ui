@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
@@ -48,7 +49,6 @@ func initModels() error {
 		&model.PanelEvent{},
 		&model.PanelAlert{},
 		&model.DeliveryBot{},
-		&model.DeliveryBinding{},
 		&model.DeliveryJob{},
 		&model.TelegramReminderState{},
 		&model.TelegramRenewalRequest{},
@@ -71,7 +71,21 @@ func initModels() error {
 			return err
 		}
 	}
-	return nil
+	return migrateDeliveryRoutes()
+}
+
+// Create a new table instead of removing the old unique index. Copy once,
+// including revisions, so existing jobs keep their destinations on upgrade.
+func migrateDeliveryRoutes() error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		exists:=tx.Migrator().HasTable(&model.DeliveryBinding{})
+		if err:=tx.AutoMigrate(&model.DeliveryBinding{});err!=nil { return err }
+		if exists || !tx.Migrator().HasTable("delivery_bindings") { return nil }
+		columns:=[]string{"id","actor_id","inbound_id","bot_id","host","transport","revision","disabled"}
+		selects:=[]string{"id","actor_id","inbound_id","bot_id","''","'tcp'","''","1"}
+		for idx:=4;idx<len(columns);idx++ { if tx.Migrator().HasColumn("delivery_bindings",columns[idx]) { selects[idx]=columns[idx] } }
+		return tx.Exec("INSERT INTO delivery_routes (id, actor_id, inbound_id, bot_id, host, transport, revision, disabled, domain) SELECT "+strings.Join(selects,", ")+", '' FROM delivery_bindings").Error
+	})
 }
 
 // migrateProtocolSlugs rewrites renamed protocol identifiers in existing inbound rows so

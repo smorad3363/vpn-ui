@@ -11,14 +11,18 @@ type DeliveryBot struct {
 
 type DeliveryBinding struct {
 	ID int `json:"id" gorm:"primaryKey"`
-	ActorID int `json:"actorId" gorm:"uniqueIndex:delivery_actor_inbound"`
-	InboundID int `json:"inboundId" gorm:"uniqueIndex:delivery_actor_inbound"`
+	ActorID int `json:"actorId" gorm:"uniqueIndex:delivery_actor_inbound_domain"`
+	InboundID int `json:"inboundId" gorm:"uniqueIndex:delivery_actor_inbound_domain"`
 	BotID int64 `json:"botId" gorm:"index"`
 	Host string `json:"-"` // Legacy pending-job fallback only.
+	Domain string `json:"domain" gorm:"not null;default:'';uniqueIndex:delivery_actor_inbound_domain"`
 	Disabled bool `json:"disabled" gorm:"not null;default:false"`
 	Transport string `json:"transport"`
 	Revision string `json:"-"`
 }
+
+// Domain routes are additive. Older binaries retain their original table and index.
+func (DeliveryBinding) TableName() string { return "delivery_routes" }
 
 type DeliveryJob struct {
 	ID string `json:"id" gorm:"primaryKey"`
@@ -26,7 +30,8 @@ type DeliveryJob struct {
 	InboundID int `json:"inboundId"`
 	BotID int64 `json:"botId" gorm:"index"`
 	BindingRevision string `json:"-"`
-	RequestHost string `json:"-"`
+	RequestHost string `json:"requestHost"`
+	ProfileHost string `json:"-"`
 	Transport string `json:"transport"`
 	SecondMessageID int64 `json:"-"`
 	Email string `json:"email"`
@@ -34,6 +39,9 @@ type DeliveryJob struct {
 	Identity string `json:"-"`
 	State string `json:"state" gorm:"index:delivery_due"`
 	Attempts int `json:"attempts"`
+	RetryBase int `json:"-"`
+	RetryAt int64 `json:"-"`
+	ManualRetries int `json:"manualRetries"`
 	NextAt int64 `json:"-" gorm:"index:delivery_due"`
 	CreatedAt int64 `json:"createdAt" gorm:"autoCreateTime:milli"`
 	UpdatedAt int64 `json:"updatedAt" gorm:"autoUpdateTime:milli"`

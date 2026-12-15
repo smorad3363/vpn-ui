@@ -41,6 +41,32 @@ var deliveryHTTP = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*
 
 const deliveryMaxAttempts = 3
 const deliveryMaxAge = 10 * time.Minute
+const DeliveryHistoryDays = 30
+var errDeliveryDial = errors.New("Telegram connection failed before send")
+
+// HTTP Host is an exact DNS name (optional port); forwarded headers are not used.
+func normalizeDeliveryDomain(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if host, port, err := net.SplitHostPort(value); err == nil {
+		if n,e:=strconv.Atoi(port); e!=nil || n<1 || n>65535 { return "" }; value=host
+	}
+	value = strings.TrimSuffix(value, ".")
+	if len(value)>253 || net.ParseIP(value)!=nil || !strings.Contains(value,".") { return "" }
+	for _, label := range strings.Split(value,".") {
+		if len(label)==0 || len(label)>63 || label[0]=='-' || label[len(label)-1]=='-' { return "" }
+		for _, ch := range label { if !(ch>='a' && ch<='z' || ch>='0' && ch<='9' || ch=='-') { return "" } }
+	}
+	return value
+}
+
+func telegramDeliveryReason(status int, description, token string) string {
+	if token!="" { description = strings.ReplaceAll(description, token, "[redacted]") }
+	description = deliveryTokenInText.ReplaceAllString(description,"[redacted]")
+	description = strings.Join(strings.Fields(description)," ")
+	runes := []rune(description); if len(runes)>240 { description=string(runes[:240]) }
+	if description=="" { return fmt.Sprintf("Telegram rejected delivery (HTTP %d)",status) }
+	return fmt.Sprintf("Telegram HTTP %d: %s",status,description)
+}
 
 // The key is outside the database and excluded from portable recovery archives.
 // Copy it separately via a trusted root-only channel before restoring, or
@@ -101,6 +127,7 @@ func openDeliveryToken(key []byte, id int64, data []byte) (string, error) {
 type deliveryTelegramResult struct {
 	OK bool `json:"ok"`
 	ErrorCode int `json:"error_code"`
+	Description string `json:"description"`
 	Parameters struct { RetryAfter int `json:"retry_after"` } `json:"parameters"`
 	Result json.RawMessage `json:"result"`
 }
@@ -113,7 +140,11 @@ func deliveryTelegram(ctx context.Context, client *http.Client, token, method, c
 	if err != nil { return result, 0, errors.New("Telegram request failed") }
 	if contentType != "" { req.Header.Set("Content-Type", contentType) }
 	res, err := client.Do(req)
-	if err != nil { return result, 0, errors.New("Telegram network outcome unknown") }
+	if err != nil {
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" { return result, 0, errDeliveryDial }
+		return result, 0, errors.New("Telegram network outcome unknown")
+	}
 	defer res.Body.Close()
 	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&result); err != nil {
 		return result, res.StatusCode, errors.New("Telegram response outcome unknown")
@@ -165,6 +196,9 @@ func DeleteDeliveryBot(id int64) error {
 
 func SetDeliveryBinding(b model.DeliveryBinding) error {
 	b.Host = ""
+	rawDomain := strings.TrimSpace(b.Domain)
+	b.Domain = normalizeDeliveryDomain(rawDomain)
+	if rawDomain != "" && b.Domain == "" { return errors.New("invalid request domain") }
 	if b.ActorID <= 0 || b.InboundID <= 0 || b.BotID <= 0 || !validDeliveryTransport(b.Transport) {
 		return errors.New("invalid delivery binding")
 	}
@@ -190,24 +224,39 @@ func SetDeliveryBinding(b model.DeliveryBinding) error {
 	// save preserves the current state; toggling is a separate operation.
 	return db.Transaction(func(tx *gorm.DB) error {
 		var old model.DeliveryBinding
-		row := tx.Where("actor_id = ? AND inbound_id = ?",b.ActorID,b.InboundID).Limit(1).Find(&old)
-		if row.Error != nil { return row.Error }
-		b.ID=0
+		if b.ID > 0 {
+			if err:=tx.First(&old,"id = ?",b.ID).Error;err!=nil { return errors.New("assignment not found") }
+			if old.ActorID!=b.ActorID || old.InboundID!=b.InboundID { return errors.New("cannot change operator or inbound") }
+		} else {
+			row:=tx.Where("actor_id = ? AND inbound_id = ? AND domain = ?",b.ActorID,b.InboundID,b.Domain).Limit(1).Find(&old)
+			if row.Error!=nil { return row.Error }
+			if old.ID!=0 && b.Domain!="" { return errors.New("domain already assigned; edit the existing assignment") }
+		}
+		if b.Domain=="" {
+			var n int64
+			if err:=tx.Model(&model.DeliveryBinding{}).Where("actor_id = ? AND inbound_id = ? AND domain <> ''",b.ActorID,b.InboundID).Count(&n).Error;err!=nil { return err }
+			if n>0 { return errors.New("domain required for shared assignment") }
+		} else {
+			var n int64
+			if err:=tx.Model(&model.DeliveryBinding{}).Where("actor_id = ? AND inbound_id = ? AND id <> ? AND domain IN ?",b.ActorID,b.InboundID,old.ID,[]string{"",b.Domain}).Count(&n).Error;err!=nil { return err }
+			if n>0 { return errors.New("domain already assigned or legacy assignment needs a domain") }
+		}
 		b.Disabled=true
 		b.Revision=uuid.NewString()
-		if row.RowsAffected==1 {
-			if old.BotID==b.BotID && old.Transport==b.Transport { return nil }
-			// A changed destination must be explicitly re-enabled.
+		if old.ID!=0 {
+			if old.BotID==b.BotID && old.Transport==b.Transport && old.Domain==b.Domain { return nil }
 			if err:=cancelPendingDelivery(tx,old,"delivery settings changed");err!=nil { return err }
+			return tx.Model(&old).Updates(map[string]any{"bot_id":b.BotID,"host":"","domain":b.Domain,"transport":b.Transport,"revision":b.Revision,"disabled":true}).Error
 		}
-		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name:"actor_id"},{Name:"inbound_id"}},DoUpdates: clause.AssignmentColumns([]string{"bot_id","host","transport","revision","disabled"})}).Create(&b).Error
+		b.ID=0
+		return tx.Create(&b).Error
 	})
 }
 
 func validDeliveryTransport(v string) bool { return v=="tcp" || v=="udp" || v=="both" }
 func deliveryNeedsUDP(v string) bool { return v=="udp" || v=="both" }
 func cancelPendingDelivery(tx *gorm.DB,b model.DeliveryBinding,reason string) error {
-	return tx.Model(&model.DeliveryJob{}).Where("actor_id = ? AND inbound_id = ? AND state = ?",b.ActorID,b.InboundID,"pending").Updates(map[string]any{"state":"canceled","reason":reason}).Error
+	return tx.Model(&model.DeliveryJob{}).Where("actor_id = ? AND inbound_id = ? AND bot_id = ? AND binding_revision = ? AND state = ?",b.ActorID,b.InboundID,b.BotID,b.Revision,"pending").Updates(map[string]any{"state":"canceled","reason":reason}).Error
 }
 
 // The worker and this operation share a mutex: after a disable succeeds no
@@ -273,16 +322,41 @@ func deliveryAlert(key, detail string) {
 	}
 }
 
+// A configured domain is authoritative. Never fall back to another bot for an
+// unknown domain. A single pre-upgrade blank assignment retains legacy behavior
+// until the administrator gives it an explicit domain.
+func deliveryBindingForHost(db *gorm.DB, actor, inbound int, host string) (*model.DeliveryBinding,error) {
+	var bindings []model.DeliveryBinding
+	if err:=db.Where("actor_id = ? AND inbound_id = ?",actor,inbound).Find(&bindings).Error;err!=nil { return nil,err }
+	domain:=normalizeDeliveryDomain(host)
+	for _, b:=range bindings { if b.Domain!="" && b.Domain==domain { return &b,nil } }
+	if len(bindings)==1 && bindings[0].Domain=="" { return &bindings[0],nil }
+	if len(bindings)>0 { if domain=="" { domain="[invalid or missing]" }; deliveryAlert(fmt.Sprintf("domain-%d-%d",actor,inbound),fmt.Sprintf("OpenVPN delivery inbound %d: unknown request domain %s",inbound,domain)) }
+	return nil,nil
+}
+
+// Keep the existing profile endpoint separate from actual HTTP host routing.
+func deliveryProfileHost(host string) string {
+	if domain:=normalizeDeliveryDomain(host);domain!="" { return domain }
+	host=strings.TrimSpace(host)
+	if h,_,err:=net.SplitHostPort(host);err==nil { host=h }
+	host=strings.Trim(host,"[]")
+	if net.ParseIP(host)==nil && !deliveryHostFormat.MatchString(host) { return "" }
+	return host
+}
+
 // This hook never calls Telegram or changes the existing addClient response.
 // Only a root-configured actor/inbound pair can initiate delivery. Never search
 // for the last-created user or send to an ID from an unrelated request.
-func EnqueueOpenVPNDelivery(actor int, posted *model.Inbound, requestHost string) {
+func EnqueueOpenVPNDelivery(actor int, posted *model.Inbound, requestHost string, profileHosts ...string) {
 	if actor <= 0 || posted == nil || database.GetDB() == nil { return }
 	db := database.GetDB()
 	var b model.DeliveryBinding
-	binding := db.Where("actor_id = ? AND inbound_id = ?",actor,posted.Id).Limit(1).Find(&b)
-	if binding.Error != nil { logger.Warning("OpenVPN delivery binding lookup failed"); return }
-	if binding.RowsAffected != 1 || b.Disabled { return }
+	binding, err := deliveryBindingForHost(db,actor,posted.Id,requestHost)
+	if err != nil { logger.Warning("OpenVPN delivery binding lookup failed"); return }
+	if binding == nil { return }
+	b = *binding
+	if b.Disabled { return }
 	fail := func(reason string) { deliveryAlert(fmt.Sprintf("inbound-%d",posted.Id),fmt.Sprintf("OpenVPN delivery inbound %d: %s",posted.Id,reason)) }
 	var request struct { Clients []struct { Email string `json:"email"`; Comment string `json:"comment"`; SubID string `json:"subId"` } `json:"clients"` }
 	if json.Unmarshal([]byte(posted.Settings),&request) != nil || len(request.Clients) != 1 {
@@ -304,13 +378,13 @@ func EnqueueOpenVPNDelivery(actor int, posted *model.Inbound, requestHost string
 		}
 	}
 	if found == nil || (found.TgID != 0 && found.TgID != recipient) { fail("stored identity mismatch"); return }
-	requestHost = strings.TrimSpace(requestHost)
-	if host,_,err:=net.SplitHostPort(requestHost);err==nil { requestHost=host }
-	requestHost=strings.Trim(requestHost,"[]")
-	if net.ParseIP(requestHost)==nil && !deliveryHostFormat.MatchString(requestHost) { requestHost="" }
+	profileHost:=requestHost
+	if len(profileHosts)>0 { profileHost=profileHosts[0] }
+	profileHost=deliveryProfileHost(profileHost)
+	requestHost=deliveryProfileHost(requestHost)
 	identity := deliveryIdentity(*found)
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d/%s",b.BotID,b.ActorID,b.InboundID,identity)))
-	job := model.DeliveryJob{ID:hex.EncodeToString(sum[:]),ActorID:actor,InboundID:in.Id,BotID:b.BotID,BindingRevision:b.Revision,RequestHost:requestHost,Transport:b.Transport,Email:found.Email,Recipient:recipient,Identity:identity,State:"pending",NextAt:time.Now().UnixMilli()}
+	job := model.DeliveryJob{ID:hex.EncodeToString(sum[:]),ActorID:actor,InboundID:in.Id,BotID:b.BotID,BindingRevision:b.Revision,RequestHost:requestHost,ProfileHost:profileHost,Transport:b.Transport,Email:found.Email,Recipient:recipient,Identity:identity,State:"pending",NextAt:time.Now().UnixMilli()}
 	if err := db.Clauses(clause.OnConflict{DoNothing:true}).Create(&job).Error; err != nil { fail("delivery persistence failed") }
 }
 
@@ -348,12 +422,13 @@ func processOpenVPNDelivery(ctx context.Context) {
 	if claim.Error != nil || claim.RowsAffected != 1 { return }
 	j.Attempts++
 	fail := func(reason string) { finishDelivery(j,"failed",reason,0,0) }
-	if now-j.CreatedAt > deliveryMaxAge.Milliseconds() { fail("delivery expired; review manually"); return }
+	cycleStart:=j.CreatedAt; if j.RetryAt>cycleStart { cycleStart=j.RetryAt }
+	if now-cycleStart > deliveryMaxAge.Milliseconds() { fail("delivery expired; review manually"); return }
 	var b model.DeliveryBinding
 	var bot model.DeliveryBot
 	var actor model.User
-	if db.Where("actor_id = ? AND inbound_id = ?",j.ActorID,j.InboundID).First(&b).Error != nil ||
-		b.Disabled || b.BotID != j.BotID || b.Revision != j.BindingRevision || db.First(&bot,"id = ?",j.BotID).Error != nil ||
+	if db.Where("actor_id = ? AND inbound_id = ? AND bot_id = ? AND revision = ?",j.ActorID,j.InboundID,j.BotID,j.BindingRevision).First(&b).Error != nil ||
+		b.Disabled || b.BotID != j.BotID || b.Revision != j.BindingRevision || (b.Domain!="" && b.Domain!=normalizeDeliveryDomain(j.RequestHost)) || db.First(&bot,"id = ?",j.BotID).Error != nil ||
 		db.First(&actor,"id = ?",j.ActorID).Error != nil || !actor.Enable || !actor.Can(model.PermCreateClient) {
 		finishDelivery(j,"canceled","bot or delivery assignment changed",0,0); return
 	}
@@ -375,7 +450,8 @@ func processOpenVPNDelivery(ctx context.Context) {
 	}
 	if matches != 1 { fail("account identity changed or account inactive"); return }
 	transport:=j.Transport
-	host:=j.RequestHost
+	host:=j.ProfileHost
+	if host=="" { host=j.RequestHost }
 	if transport=="" { // old queued jobs retain their original fallback.
 		transport=b.Transport
 		host=b.Host
@@ -399,14 +475,20 @@ func processOpenVPNDelivery(ctx context.Context) {
 	}
 	// Only an explicit rate-limit response proves the message was not accepted.
 	if err == nil && status == 429 && !res.OK && res.ErrorCode == 429 {
-		if j.Attempts >= deliveryMaxAttempts { fail("Telegram rate limit; retry budget exhausted"); return }
+		if j.Attempts-j.RetryBase >= deliveryMaxAttempts { fail(telegramDeliveryReason(status,res.Description,token)+"; retry budget exhausted"); return }
 		delay := time.Duration(res.Parameters.RetryAfter)*time.Second
 		if delay < time.Second { delay = time.Second }
 		if delay > deliveryMaxAge { fail("Telegram rate limit exceeds delivery lifetime"); return }
-		finishDelivery(j,"pending","Telegram rate limit",now+delay.Milliseconds(),0); return
+		finishDelivery(j,"pending",telegramDeliveryReason(status,res.Description,token),now+delay.Milliseconds(),0); return
 	}
-	if err == nil && !res.OK && status >= 400 && status < 500 && res.ErrorCode == status { fail(fmt.Sprintf("Telegram rejected delivery (HTTP %d)",status)); return }
-	finishDelivery(j,"unknown","Telegram outcome unknown; automatic resend disabled",0,0)
+	if errors.Is(err,errDeliveryDial) {
+		if j.Attempts-j.RetryBase>=deliveryMaxAttempts { fail("Telegram connection failed; retry budget exhausted"); return }
+		finishDelivery(j,"pending","Telegram connection failed before send; retry scheduled",now+int64(5000*(j.Attempts-j.RetryBase)),0); return
+	}
+	if err == nil && !res.OK && status >= 400 && status < 500 && res.ErrorCode == status { fail(telegramDeliveryReason(status,res.Description,token)); return }
+	reason:="Telegram outcome unknown; automatic resend disabled"
+	if status>0 { reason=telegramDeliveryReason(status,res.Description,token)+"; outcome unknown, automatic resend disabled" }
+	finishDelivery(j,"unknown",reason,0,0)
 }
 
 type deliveryProfile struct { Transport,Content string }
@@ -467,13 +549,47 @@ func deliveryMessageIDs(raw json.RawMessage,count int) (int64,int64,bool) {
 	return ms[0].ID,ms[1].ID,true
 }
 
+// Retry only a known failed job, never an uncertain or already-sent message.
+// Revalidate the exact original route and customer in the normal worker.
+func RetryOpenVPNDelivery(id string) error {
+	deliveryMu.Lock()
+	defer deliveryMu.Unlock()
+	db:=database.GetDB()
+	var j model.DeliveryJob
+	if db.First(&j,"id = ?",id).Error!=nil || j.State!="failed" || j.MessageID!=0 || j.SecondMessageID!=0 { return errors.New("only confirmed failed deliveries can be retried") }
+	var b model.DeliveryBinding
+	if db.Where("actor_id = ? AND inbound_id = ? AND bot_id = ? AND revision = ?",j.ActorID,j.InboundID,j.BotID,j.BindingRevision).First(&b).Error!=nil || b.Disabled || (b.Domain!="" && b.Domain!=normalizeDeliveryDomain(j.RequestHost)) { return errors.New("original delivery assignment changed or disabled") }
+	now:=time.Now().UnixMilli()
+	return db.Model(&j).Where("state = ?","failed").Updates(map[string]any{"state":"pending","reason":"manual retry queued","next_at":now,"retry_at":now,"retry_base":j.Attempts,"manual_retries":gorm.Expr("COALESCE(manual_retries,0)+1")}).Error
+}
+
+// Compact old terminal log details, retaining the primary key as a dedup receipt.
+func compactDeliveryHistory() {
+	db:=database.GetDB()
+	cutoff:=time.Now().AddDate(0,0,-DeliveryHistoryDays).UnixMilli()
+	err:=db.Transaction(func(tx *gorm.DB) error {
+		var ids []string
+		if err:=tx.Model(&model.DeliveryJob{}).Where("updated_at < ? AND state IN ?",cutoff,[]string{"sent","failed","canceled","unknown"}).Pluck("id",&ids).Error;err!=nil { return err }
+		for _,id:=range ids {
+			if err:=tx.Model(&model.DeliveryJob{}).Where("id = ?",id).Updates(map[string]any{"state":"archived","email":"","recipient":0,"identity":"","reason":"","request_host":"","profile_host":""}).Error;err!=nil { return err }
+			if err:=tx.Where("key = ?","openvpn-delivery/"+id).Delete(&model.PanelAlert{}).Error;err!=nil { return err }
+		}
+		return nil
+	})
+	if err!=nil { logger.Warning("OpenVPN delivery log compaction failed") }
+}
+
 func RunOpenVPNDelivery(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	cleanup := time.NewTicker(time.Hour)
+	defer cleanup.Stop()
+	deliveryMu.Lock(); compactDeliveryHistory(); deliveryMu.Unlock()
 	for {
 		select {
 		case <-ctx.Done(): return
 		case <-ticker.C: processOpenVPNDelivery(ctx)
+		case <-cleanup.C: deliveryMu.Lock(); compactDeliveryHistory(); deliveryMu.Unlock()
 		}
 	}
 }

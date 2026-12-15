@@ -161,7 +161,8 @@ func TestLegacyHTTPContractFixture(t *testing.T) {
 				"POST panel/sales/delivery/bindings/save",
 				"POST panel/sales/delivery/bindings/toggle",
 				"POST panel/sales/delivery/bots/add",
-				"POST panel/sales/delivery/bots/delete":
+				"POST panel/sales/delivery/bots/delete",
+				"POST panel/sales/delivery/jobs/retry":
 				continue
 			}
 			if !strings.HasPrefix(route.Path, base+"panel/setting/telegram/recovery") &&
