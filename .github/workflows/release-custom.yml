@@ -43,6 +43,7 @@ jobs:
           node test_unit/export_test/export.test.js
           node test_unit/export_test/model.test.js
           node test_unit/client_preview_test.js
+          node test_unit/client_card_test.js
       - name: Compile the panel with the production build script
         run: |
           ./build.sh --quick --skip-bundle --arch amd64

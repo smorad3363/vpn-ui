@@ -31,6 +31,7 @@ type AccountMembershipView struct {
 	Port      int    `json:"port"`
 	Enable    bool   `json:"enable"`
 	Slot      *int   `json:"slot"`
+	PanelUDPEnabled bool `json:"panelUdpEnabled"`
 	// Method is the shadowsocks cipher, and empty for every other protocol. It is
 	// reported because a 2022-blake3 cipher refuses a user password that is not
 	// base64 of its exact key length, so a form offering ONE password for an
@@ -105,6 +106,9 @@ type AccountRow struct {
 	SpeedLimitDown    *int                    `json:"speedLimitDown"`
 	SpeedLimitUp      *int                    `json:"speedLimitUp"`
 	UserLimitOverride *int                    `json:"userLimitOverride"`
+	EffectiveSpeedDownBps int64 `json:"effectiveSpeedDownBps"`
+	EffectiveSpeedUpBps int64 `json:"effectiveSpeedUpBps"`
+	SpeedLimitPendingAfter int64 `json:"speedLimitPendingAfter"`
 	Up                int64                   `json:"up"`
 	Down              int64                   `json:"down"`
 	Memberships       []AccountMembershipView `json:"memberships"`
@@ -189,6 +193,29 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 		usage[accountKey(traffics[i].Email)] = &traffics[i]
 	}
 
+	// Reuse the enforcement resolver, including overrides and Limit After.
+	// Only the numeric policy for a visible account is returned, never another
+	// account's limits or the identity of a hidden inbound.
+	limitUsage := make(map[string]int64, len(traffics))
+	for _, t := range traffics {
+		limitUsage[t.Email] = t.Up + t.Down
+	}
+	policies := loadSpeedLimitPolicies()
+	type rateView struct { down, up int64 }
+	rates := make(map[string]rateView)
+	for _, limit := range computeSpeedLimits(policies, limitUsage, nil) {
+		rates[limit.Email] = rateView{limit.DownBps, limit.UpBps}
+	}
+	pending := make(map[string]int64)
+	for _, p := range policies {
+		for _, c := range p.clients {
+			down, up := resolveSpeedLimitRates(p.inbound, c)
+			if (down > 0 || up > 0) && !speedLimitArmed(p.inbound, limitUsage[c.email]) {
+				pending[c.email] = minNonZero(pending[c.email], p.inbound.SpeedLimitAfter)
+			}
+		}
+	}
+
 	owner := map[string]int{}
 	var ledger []model.ResellerClient
 	if err := db.Find(&ledger).Error; err != nil {
@@ -227,6 +254,9 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 			Reset: account.Reset, LimitIP: account.LimitIP, TgID: account.TgID,
 			SpeedLimitDown: account.SpeedLimitDown, SpeedLimitUp: account.SpeedLimitUp,
 			UserLimitOverride: account.UserLimitOverride,
+			EffectiveSpeedDownBps: rates[account.Email].down,
+			EffectiveSpeedUpBps: rates[account.Email].up,
+			SpeedLimitPendingAfter: pending[account.Email],
 			Memberships:       mine, OwnedByReseller: owner[key],
 		}
 		if len(mine) == 0 {
@@ -366,8 +396,12 @@ func (s *AccountService) membershipViews() (map[int][]AccountMembershipView, err
 		return nil, err
 	}
 	byId := make(map[int]*model.Inbound, len(inbounds))
+	panelUDP := make(map[int]bool)
 	for i := range inbounds {
 		byId[inbounds[i].Id] = &inbounds[i]
+		if inbounds[i].Protocol == model.OPENVPN {
+			panelUDP[inbounds[i].Id] = panelOpenVPNUDPEnabled(inbounds[i].Id)
+		}
 	}
 
 	// The settings blob of each inbound, so the protocol-correct identity can be
@@ -420,7 +454,7 @@ func (s *AccountService) membershipViews() (map[int][]AccountMembershipView, err
 		view := AccountMembershipView{
 			InboundId: inbound.Id, Protocol: string(inbound.Protocol),
 			Remark: inbound.Remark, Port: inbound.Port, Enable: inbound.Enable,
-			Slot: m.Slot,
+			Slot: m.Slot, PanelUDPEnabled: panelUDP[inbound.Id],
 		}
 		if ids := identityByInbound[inbound.Id]; ids != nil {
 			view.ClientId = ids[accountKey(emailById[m.AccountId])]

@@ -2855,3 +2855,58 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   .clients-page .bo-client-card-actions .bo-client-quick{grid-column:1/-1;width:100%;min-width:0}
   .clients-page .bo-client-card-actions .bo-client-op{width:100%;min-width:44px}
 }
+
+
+/* Account cards: independent height, readable quota split, inline memberships. */
+.clients-page .bo-client-card-grid { align-items:start; gap:14px; grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr)); }
+.clients-page .bo-client-card { padding:14px; gap:10px; border-radius:12px; box-shadow:0 3px 12px rgba(0,0,0,.13); transition:border-color var(--dur-fast),box-shadow var(--dur-fast); }
+@media(hover:hover) { .clients-page .bo-client-card:hover { box-shadow:0 5px 18px rgba(0,0,0,.20); } }
+.clients-page .bo-client-card.is-selected { border-color:var(--accent); }
+.bo-card-connection { display:inline-flex; align-items:center; gap:6px; min-width:0; }
+.bo-card-traffic { display:grid; gap:6px; min-width:0; }
+.bo-card-traffic-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.bo-card-traffic-value { color:var(--text-2); overflow-wrap:anywhere; font-size:13px; font-variant-numeric:tabular-nums; }
+.bo-card-traffic-value b { color:var(--text); font-size:19px; font-weight:650; }
+.bo-card-traffic-bar { height:8px; border-radius:8px; background:var(--border); overflow:hidden; display:flex; }
+.bo-card-traffic-bar.bo-meter--inf { background:var(--border); border:0; }
+.bo-card-traffic-bar i { display:block; height:100%; transition:width var(--dur-fast); }
+.bo-card-down { background:var(--accent); }
+.bo-card-up { background:var(--info); }
+.bo-card-traffic-bar.bo-meter--warn i { background:var(--warn); }
+.bo-card-traffic-bar.bo-meter--warn .bo-card-up { opacity:.65; }
+.bo-card-traffic-bar.bo-meter--error i { background:var(--error); }
+.bo-card-traffic-bar.bo-meter--error .bo-card-up { opacity:.65; }
+.bo-card-traffic-legend { display:flex; flex-wrap:wrap; gap:4px 12px; color:var(--text-2); font-size:11px; font-variant-numeric:tabular-nums; }
+.bo-card-traffic-legend b { margin-inline-start:auto; }
+.bo-card-speed { background:var(--surface-2,var(--surface)); border:1px solid var(--border); border-radius:8px; padding:7px 9px; font-size:12px; color:var(--text-2); }
+.bo-card-speed.is-limited { background:var(--warn-weak); border-color:var(--warn); color:var(--warn); }
+.bo-card-speed > div { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.bo-card-speed > div + div { margin-top:4px; }
+.bo-card-speed b { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
+.bo-card-membership { display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--border); padding-top:10px; min-width:0; }
+.bo-card-membership-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; }
+.bo-card-protocol { color:var(--accent); font-weight:650; }
+.bo-card-inbound-name { flex:1 1 70px; color:var(--text-2); overflow-wrap:anywhere; min-width:0; }
+.bo-card-membership-usage { color:var(--text-2); font-variant-numeric:tabular-nums; }
+.bo-card-credentials { display:flex; gap:6px; flex-wrap:wrap; min-width:0; }
+.bo-card-credential { display:flex; align-items:center; flex:1 1 115px; min-width:0; gap:5px; background:var(--surface-2,var(--surface)); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:5px 7px; cursor:pointer; font:inherit; font-size:12px; text-align:start; min-height:32px; }
+.bo-card-credential span { color:var(--text-3); font-size:10px; flex-shrink:0; }
+.bo-card-credential b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.bo-card-credential .anticon { margin-inline-start:auto; flex-shrink:0; }
+.bo-card-credential:hover,.bo-card-credential:focus-visible { color:var(--accent); border-color:var(--accent); }
+.bo-card-membership-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.bo-card-downloads { display:flex; gap:6px; flex:1 1 160px; }
+.bo-card-downloads .ant-btn { flex:1; min-width:0; min-height:36px; }
+.bo-inline-downloads { display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.bo-card-membership-actions .bo-client-actions { flex-wrap:wrap; gap:8px; }
+.bo-card-no-inbound { color:var(--text-2); font-size:12px; overflow-wrap:anywhere; }
+.clients-page .bo-client-card-actions { display:flex; justify-content:space-between; gap:5px; }
+.clients-page .bo-client-card-actions .bo-client-op { flex:1 1 36px; width:auto; min-width:36px; min-height:36px; }
+.clients-page .bo-card-delete { color:var(--error); }
+.clients-page .bo-lg--compact .bo-client-card { padding:10px; gap:7px; }
+@media(max-width:700px) {
+  .clients-page .bo-client-card-grid { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .clients-page .bo-client-card { padding:12px; }
+  .clients-page .bo-client-card-actions .bo-client-op,.bo-card-downloads .ant-btn,.bo-card-credential { min-height:44px; }
+}
+@media(prefers-reduced-motion:reduce) { .clients-page .bo-client-card,.bo-card-traffic-bar i { transition:none; } }

@@ -21,6 +21,11 @@
 {{ end }}
 
 {{ define "component/clientActionIconsRest" }}
+    {{ template "component/clientProtocolActions" }}
+    {{ template "component/clientMembershipMaintenance" }}
+{{end}}
+
+{{ define "component/clientProtocolActions" }}
     <a-tooltip>
       <template slot="title">{{ i18n "qrCode" }}</template>
       <!-- MTProto used to need a per-client mode check here. The modes are the
@@ -48,17 +53,32 @@
       <template slot="title">SSH Config</template>
       <a-icon class="normal-icon" type="qrcode" v-if="record.protocol === Protocols.SSH" @click="showSshConfig(record.id,client);"></a-icon>
     </a-tooltip>
+{{end}}
+
+{{ define "component/clientMembershipMaintenance" }}
     <a-tooltip>
       <template slot="title">{{ i18n "info" }}</template>
       <a-icon class="normal-icon" type="info-circle" @click="showInfo(record.id,client);"></a-icon>
     </a-tooltip>
+    {{ template "component/clientMembershipExports" }}
+    <!-- Removes the account from THIS inbound only, which is the one destructive
+         act that is genuinely per-membership. The whole account is deleted from the
+         row above. Hidden when it would be the inbound's last client, which the
+         panel refuses anyway. -->
     <a-tooltip>
-      <template slot="title">{{ i18n "pages.inbounds.exportTxt" }}</template>
-      <a-icon class="normal-icon" type="file-text" @click="exportClientTxt(record,client);"></a-icon>
+      <template slot="title">
+        <span :style="{ color: 'var(--error)' }">{{ i18n "pages.clients.removeFromInbound" }}</span>
+      </template>
+      <a-popconfirm @confirm="delClient(record.id,client,false)" title='{{ i18n "pages.clients.removeFromInboundContent"}}' :overlay-class-name="themeSwitcher.currentTheme" ok-text='{{ i18n "delete"}}' ok-type="danger" cancel-text='{{ i18n "cancel"}}'>
+        <a-icon slot="icon" type="question-circle-o" :style="{ color: 'var(--error)' }"></a-icon>
+        <a-icon :style="{ cursor: 'pointer' }" class="delete-icon" type="disconnect" v-if="isRemovable(record.id)"></a-icon>
+      </a-popconfirm>
     </a-tooltip>
+{{end}}
+{{ define "component/clientCardMembershipMaintenance" }}
     <a-tooltip>
-      <template slot="title">{{ i18n "pages.inbounds.exportPdf" }}</template>
-      <a-icon class="normal-icon" type="file-pdf" @click="exportClientPdf(record,client);"></a-icon>
+      <template slot="title">{{ i18n "info" }}</template>
+      <a-icon class="normal-icon" type="info-circle" @click="showInfo(record.id,client);"></a-icon>
     </a-tooltip>
     <!-- Removes the account from THIS inbound only, which is the one destructive
          act that is genuinely per-membership. The whole account is deleted from the
@@ -75,17 +95,28 @@
     </a-tooltip>
 {{end}}
 
+{{ define "component/clientMembershipExports" }}
+    <a-tooltip>
+      <template slot="title">{{ i18n "pages.inbounds.exportTxt" }}</template>
+      <a-icon class="normal-icon" type="file-text" @click="exportClientTxt(record,client);"></a-icon>
+    </a-tooltip>
+    <a-tooltip>
+      <template slot="title">{{ i18n "pages.inbounds.exportPdf" }}</template>
+      <a-icon class="normal-icon" type="file-pdf" @click="exportClientPdf(record,client);"></a-icon>
+    </a-tooltip>
+{{end}}
+
 {{define "component/openvpnDownload"}}
 <script>
   Vue.component('openvpn-download', {
-    props: { record: { required: true }, email: { required: true }, excludeTcp: { type: Boolean, default: false } },
+    props: { record: { required: true }, email: { required: true }, excludeTcp: { type: Boolean, default: false }, udpEnabled: { type: Boolean, default: true }, card: { type: Boolean, default: false } },
     delimiters: ['[[', ']]'],
-    template: `<a-space v-if="transports.length" size="small"><a-button v-for="proto in transports" :key="proto" size="small"
-      icon="download" @click.stop="save(proto)">.ovpn [[ proto.toUpperCase() ]]</a-button></a-space>`,
+    template: `<div v-if="transports.length" :class="card ? 'bo-card-downloads' : 'bo-inline-downloads'"><a-button v-for="proto in transports" :key="proto" :size="card ? 'default' : 'small'" :type="card ? 'primary' : 'default'"
+      icon="download" @click.stop="save(proto)">[[ card ? proto.toUpperCase() : '.ovpn ' + proto.toUpperCase() ]]</a-button></div>`,
     computed: {
       transports() {
         const settings = this.record.toInbound().settings;
-        return ['udp', 'tcp'].filter(proto => (proto === 'udp' || settings.tcpEnable) && !(proto === 'tcp' && this.excludeTcp));
+        return (this.card ? ['tcp', 'udp'] : ['udp', 'tcp']).filter(proto => (proto === 'udp' ? this.udpEnabled : settings.tcpEnable) && !(proto === 'tcp' && this.excludeTcp));
       },
     },
     methods: {
