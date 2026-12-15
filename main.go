@@ -2177,6 +2177,10 @@ func openvpnAuth() {
 	}
 
 	if resp.Code == radius.CodeAccessAccept {
+		if !ovpnAdmitSingle(inboundId, username) {
+			fmt.Fprintln(os.Stderr, "OpenVPN reject: single-session admission denied")
+			os.Exit(1)
+		}
 		os.Exit(0) // Accept
 	}
 	os.Exit(1) // Reject
@@ -2731,6 +2735,7 @@ func openvpnConnect() {
 		ip = leased
 	}
 
+	ovpnUpdateSingle(inboundId, username, false)
 	secret := readRadiusSecret()
 	if secret == "" {
 		os.Exit(0)
@@ -2790,6 +2795,7 @@ func openvpnDisconnect() {
 		ip = leased
 	}
 
+	ovpnUpdateSingle(inboundId, username, true)
 	secret := readRadiusSecret()
 	if secret == "" {
 		os.Exit(0)

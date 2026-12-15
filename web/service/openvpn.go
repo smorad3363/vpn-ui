@@ -702,6 +702,8 @@ func (s *OpenVpnService) writeClientBlocks(dir string, inbound *model.Inbound, s
 	// otherwise make the connect hook treat freed IPs as still taken.
 	if !preserveLeases {
 		os.RemoveAll(leaseDir)
+		// A full daemon regeneration drops all old sessions. Clear admission markers.
+		os.RemoveAll(filepath.Join(dir, "single-auth"))
 	}
 	_ = os.MkdirAll(leaseDir, 0755)
 
@@ -942,6 +944,7 @@ func (s *OpenVpnService) buildServerConfig(inbound *model.Inbound, settings *ope
 	b.WriteString("verify-client-cert none\n")
 	b.WriteString("username-as-common-name\n")
 	b.WriteString("script-security 3\n")
+	b.WriteString(fmt.Sprintf("setenv stargate_transport %s\n", proto))
 	b.WriteString(fmt.Sprintf("auth-user-pass-verify \"%s openvpn-auth %d\" via-file\n", binaryPath, id))
 	b.WriteString(fmt.Sprintf("client-connect \"%s openvpn-connect %d\"\n", binaryPath, id))
 	b.WriteString(fmt.Sprintf("client-disconnect \"%s openvpn-disconnect %d\"\n", binaryPath, id))
