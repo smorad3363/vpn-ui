@@ -1262,8 +1262,17 @@
         if (content) this._clientsObserver.observe(content);
       }
       window.addEventListener('resize',this.measureClients);
+      // Alert links use the normal scoped account list, not a bypass API.
+      const alertQuery = new URLSearchParams(location.search);
+      const targetEmail = alertQuery.get('account');
+      const targetId = alertQuery.get('accountId');
+      if (targetEmail && targetId) this.search = targetEmail;
       await this.getDefaultSettings();
       await this.reload(true);
+      if (targetEmail && targetId) {
+        const target = this.clients.find(row => row.email === targetEmail && String(row.id) === targetId);
+        if (target) this.showAccountInfo(target);
+      }
       if (this.isRefreshEnabled) this.startDataRefreshLoop();
     },
     beforeDestroy() {

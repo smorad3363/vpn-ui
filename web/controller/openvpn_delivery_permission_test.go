@@ -3,15 +3,23 @@ package controller
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mhsanaei/3x-ui/v2/logger"
+	"github.com/op/go-logging"
 )
 
 func TestDeliveryRoutesRequireSuperAdmin(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	logger.InitLogger(logging.CRITICAL)
+	if err := database.InitDB(filepath.Join(t.TempDir(), "permissions.db")); err != nil {
+		t.Fatal(err)
+	}
 	for _, user := range []*model.User{
 		nil,
 		{Id: 2, Enable: true, Permissions: model.PermPanelSettings | model.PermCreateClient},
