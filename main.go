@@ -2300,8 +2300,15 @@ func ovpnLeaseBlockIP(inboundId int, username, poolIP, sessionKey string) (strin
 		if oIPs := strings.Fields(strings.TrimSpace(string(oData))); len(oIPs) >= 2 {
 			oStatus := ovpnStatusIPs(fmt.Sprintf("/var/run/openvpn/status-%d-%s.log", inboundId, otherProto))
 			oLease := ovpnLeasedIPs(filepath.Join(dir, "leases-"+otherProto))
+			// A clean disconnect frees the shared single-slot budget immediately,
+			// including when the client switches between TCP and UDP before the
+			// other daemon has refreshed its status file.
+			oReleased := map[string]bool{}
+			if len(candidates) == 1 && ovpnReadStrategy(dir, proto) == "reject" {
+				oReleased = ovpnReleasedIPs(dir, otherProto)
+			}
 			for _, ip := range oIPs[1:] { // skip the mask
-				if oStatus[ip] || oLease[ip] {
+				if oLease[ip] || (oStatus[ip] && !oReleased[ip]) {
 					usedCount++
 				}
 			}
