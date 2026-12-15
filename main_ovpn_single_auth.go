@@ -3,6 +3,7 @@ package main
 import (
  "encoding/json"
  "fmt"
+ "io"
  "net"
  "os"
  "path/filepath"
@@ -43,12 +44,16 @@ func ovpnAuthPeer(proto string, auth bool) string {
  return ""
 }
 
-func ovpnSinglePolicy(dir,proto,user string) bool {
- if proto!="tcp" && proto!="udp" {return false}
- if user=="" || service.ValidateVpnUsername(user)!=nil {return false}
- if ovpnReadStrategy(dir,proto)!="reject" {return false}
+func ovpnSinglePolicy(dir,proto,user string) (bool,bool) {
+ // Empty transport is only used by old configurations during upgrade.
+ if proto=="" {return false,true}
+ if proto!="tcp" && proto!="udp" || user=="" || service.ValidateVpnUsername(user)!=nil {return false,false}
+ if ovpnReadStrategy(dir,proto)!="reject" {return false,true}
  b,e:=os.ReadFile(filepath.Join(dir,"blocks-"+proto,user))
- return e==nil && len(strings.Fields(string(b)))==2
+ if e!=nil {return false,false}
+ parts:=strings.Fields(string(b))
+ if len(parts)<2 {return false,false}
+ return len(parts)==2,true
 }
 
 // Status files are rewritten in place. Never treat a partial snapshot as empty.
@@ -58,10 +63,16 @@ func ovpnSingleStatus(path,proto,user string) (map[string]bool,time.Time,error) 
   if os.IsNotExist(e) {return map[string]bool{},time.Time{},nil}
   if e!=nil {return nil,time.Time{},e}
   info,e:=f.Stat()
-  b,re:=os.ReadFile(path)
+  b,re:=io.ReadAll(io.LimitReader(f,16<<20))
+  after,ae:=f.Stat()
   f.Close()
   if e!=nil {return nil,time.Time{},e}
   if re!=nil {return nil,time.Time{},re}
+  if ae!=nil {return nil,time.Time{},ae}
+  if !info.ModTime().Equal(after.ModTime()) || info.Size()!=after.Size() {
+   time.Sleep(10*time.Millisecond)
+   continue
+  }
   lines:=strings.Split(string(b),"\n")
   out:=map[string]bool{}; complete:=false
   for _,l:=range lines {
@@ -99,13 +110,17 @@ func ovpnSaveSingle(path string,s ovpnSingleState) bool {
 }
 
 func ovpnSingleAdmission(dir,statusDir string,id int,proto,user,peer string,now time.Time) bool {
- if !ovpnSinglePolicy(dir,proto,user){return true}
+ enabled,valid:=ovpnSinglePolicy(dir,proto,user)
+ if !valid{return false}
+ if !enabled{return true}
  if peer=="" {return false}
  return ovpnSingleLocked(dir,user,func(path string,state ovpnSingleState) bool {
   active:=map[string]bool{}
+  stamps:=map[string]time.Time{}
   for _,p:=range []string{"tcp","udp"} {
    peers,stamp,e:=ovpnSingleStatus(filepath.Join(statusDir,fmt.Sprintf("status-%d-%s.log",id,p)),p,user)
    if e!=nil{return false}
+   stamps[p]=stamp
    for k:=range peers {
     // The disconnect hook precedes the next 5-second status flush.
     if k==state.ReleasedPeer && !state.ReleasedAt.IsZero() && !stamp.After(state.ReleasedAt) {continue}
@@ -113,9 +128,22 @@ func ovpnSingleAdmission(dir,statusDir string,id int,proto,user,peer string,now 
    }
   }
   for k:=range active {if k!=peer{return false}}
-  if active[peer] {return true} // same established transport endpoint: TLS reauth
+  if active[peer] {
+   // Same established transport endpoint: TLS reauthentication, not a new device.
+   if state.Peer==peer && state.Active{return true}
+   state.Peer=peer;state.At=now;state.Active=true
+   return ovpnSaveSingle(path,state)
+  }
   ttl:=ovpnAuthPendingTTL
-  if state.Active {ttl=ovpnAuthStatusGrace}
+  if state.Active {
+   ttl=ovpnAuthStatusGrace
+   // Only reclaim an established marker after a fresh, complete snapshot on
+   // its transport has confirmed the session is gone. Missing/stale status
+   // must not allow a newcomer to replace an established session.
+   ownerProto,_,_:=strings.Cut(state.Peer,"|")
+   stamp:=stamps[ownerProto]
+   if stamp.IsZero() || now.Sub(stamp)>ovpnAuthStatusGrace || stamp.Before(state.At) {return state.Peer==peer}
+  }
   if state.Peer!="" && now.Sub(state.At)<ttl {
    return state.Peer==peer
   }
@@ -125,7 +153,10 @@ func ovpnSingleAdmission(dir,statusDir string,id int,proto,user,peer string,now 
 }
 
 func ovpnSingleUpdate(dir,proto,user,peer string,release bool,now time.Time) bool {
- if !ovpnSinglePolicy(dir,proto,user)||peer=="" {return true}
+ enabled,valid:=ovpnSinglePolicy(dir,proto,user)
+ if !valid{return release}
+ if !enabled{return true}
+ if peer=="" {return release}
  return ovpnSingleLocked(dir,user,func(path string,state ovpnSingleState) bool {
   if release {
    if state.Peer!=peer {return true} // a rejected/older session must not free a new one
@@ -144,9 +175,9 @@ func ovpnAdmitSingle(id int,user string) bool {
  return ovpnSingleAdmission(fmt.Sprintf("/etc/openvpn/server-%d",id),"/var/run/openvpn",id,proto,user,ovpnAuthPeer(proto,true),time.Now())
 }
 
-func ovpnUpdateSingle(id int,user string,release bool) {
+func ovpnUpdateSingle(id int,user string,release bool) bool {
  proto:=os.Getenv("stargate_transport")
- if !ovpnSingleUpdate(fmt.Sprintf("/etc/openvpn/server-%d",id),proto,user,ovpnAuthPeer(proto,false),release,time.Now()) {
-  fmt.Fprintln(os.Stderr,"OpenVPN single-session state update failed")
- }
+ ok:=ovpnSingleUpdate(fmt.Sprintf("/etc/openvpn/server-%d",id),proto,user,ovpnAuthPeer(proto,false),release,time.Now())
+ if !ok {fmt.Fprintln(os.Stderr,"OpenVPN single-session state update failed")}
+ return ok
 }

@@ -49,3 +49,25 @@ func TestOvpnSingleConcurrentAuth(t *testing.T) {
  if n!=1{t.Fatalf("admitted %d concurrent sessions",n)}
  if !ovpnSingleAdmission(dir,status,1,"udp","alice","udp|192.0.2.1:1234",now.Add(ovpnAuthPendingTTL+time.Second)){t.Fatal("abandoned pending reservation was not reclaimed")}
 }
+
+// Invoked only by the isolated OpenVPN integration harness. No live state or
+// credentials are accessed. This tests the real hook environment and ordering.
+func TestOvpnSingleHookProcess(t *testing.T) {
+ dir:=os.Getenv("OVPN_SINGLE_TEST_DIR")
+ if dir==""{t.Skip("integration helper")}
+ proto:=os.Getenv("stargate_transport")
+ if proto!="tcp" && proto!="udp"{os.Exit(1)}
+ mode:=os.Getenv("script_type")
+ var ok bool
+ switch mode {
+ case "auth-user-pass-verify":
+  ok=ovpnSingleAdmission(dir,dir,1,proto,"alice",ovpnAuthPeer(proto,true),time.Now())
+ case "client-connect":
+  ok=ovpnSingleUpdate(dir,proto,"alice",ovpnAuthPeer(proto,false),false,time.Now())
+ case "client-disconnect":
+  ok=ovpnSingleUpdate(dir,proto,"alice",ovpnAuthPeer(proto,false),true,time.Now())
+ default: os.Exit(1)
+ }
+ if !ok{os.Exit(1)}
+ os.Exit(0)
+}

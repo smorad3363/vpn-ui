@@ -2735,7 +2735,9 @@ func openvpnConnect() {
 		ip = leased
 	}
 
-	ovpnUpdateSingle(inboundId, username, false)
+	if !ovpnUpdateSingle(inboundId, username, false) {
+		os.Exit(1)
+	}
 	secret := readRadiusSecret()
 	if secret == "" {
 		os.Exit(0)
