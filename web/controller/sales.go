@@ -17,6 +17,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 	"github.com/mhsanaei/3x-ui/v2/web/session"
 	"github.com/skip2/go-qrcode"
+	"gorm.io/gorm"
 )
 
 type SalesController struct {
@@ -298,7 +299,36 @@ func (a *SalesController) assignOwner(c *gin.Context) {
 
 func (a *SalesController) alerts(c *gin.Context) {
 	var alerts []model.PanelAlert
-	err := database.GetDB().Order("severity DESC, at DESC").Limit(300).Find(&alerts).Error
+	var unreadCount, archiveCount, criticalUnread int64
+	view := c.Query("view")
+	page, _ := strconv.Atoi(c.Query("page"))
+	if page < 1 { page = 1 }
+	const pageSize = 50
+	if view != "" && view != "unread" && view != "archive" {
+		jsonMsg(c, "", errors.New("invalid alert view"))
+		return
+	}
+	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+		unread := func() *gorm.DB { return tx.Model(&model.PanelAlert{}).Where("(seen = ? OR seen IS NULL)", false) }
+		if err := unread().Count(&unreadCount).Error; err != nil { return err }
+		if err := unread().Where("severity >= ?", 4).Count(&criticalUnread).Error; err != nil { return err }
+		if err := tx.Model(&model.PanelAlert{}).Where("seen = ?", true).Count(&archiveCount).Error; err != nil { return err }
+		query := tx.Model(&model.PanelAlert{})
+		// Keep the existing unfiltered endpoint contract for other callers.
+		if view == "" { return query.Order("severity DESC, at DESC, key ASC").Limit(300).Find(&alerts).Error }
+		total := unreadCount
+		if view == "archive" {
+			query = query.Where("seen = ?", true)
+			total = archiveCount
+		} else {
+			query = query.Where("(seen = ? OR seen IS NULL)", false)
+		}
+		lastPage := int((total+pageSize-1)/pageSize)
+		if lastPage < 1 { lastPage = 1 }
+		if page > lastPage { page = lastPage }
+		if view == "archive" { query = query.Order("at DESC, key ASC") } else { query = query.Order("severity DESC, at DESC, key ASC") }
+		return query.Offset((page-1)*pageSize).Limit(pageSize).Find(&alerts).Error
+	})
 	if err != nil {
 		jsonMsg(c, "", err)
 		return
@@ -317,16 +347,22 @@ func (a *SalesController) alerts(c *gin.Context) {
 		jsonMsg(c, "", err)
 		return
 	}
-	jsonObj(c, gin.H{"alerts": alerts, "names": names, "wallets": wallets, "droppedArchives": logger.DroppedRequestArchives()}, nil)
+	jsonObj(c, gin.H{"alerts": alerts, "names": names, "wallets": wallets, "droppedArchives": logger.DroppedRequestArchives(), "unreadCount": unreadCount, "archiveCount": archiveCount, "criticalUnread": criticalUnread, "page": page, "pageSize": pageSize}, nil)
 }
 
 func (a *SalesController) seen(c *gin.Context) {
 	var form struct {
 		Key string `json:"key"`
+		All bool `json:"all"`
 	}
-	if bindSales(c, &form) {
-		jsonMsg(c, "", database.GetDB().Model(&model.PanelAlert{}).Where("key = ?", form.Key).Update("seen", true).Error)
+	if !bindSales(c, &form) { return }
+	if form.All == (strings.TrimSpace(form.Key) != "") {
+		jsonMsg(c, "", errors.New("specify one alert key or all"))
+		return
 	}
+	query := database.GetDB().Model(&model.PanelAlert{}).Where("(seen = ? OR seen IS NULL)", false)
+	if !form.All { query = query.Where("key = ?", form.Key) }
+	jsonMsg(c, "", query.Update("seen", true).Error)
 }
 
 func (a *SalesController) events(c *gin.Context) {

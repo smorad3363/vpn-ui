@@ -28,6 +28,7 @@ jobs:
           for script in deploy.sh build.sh build/core/build.sh build/backend/build.sh build/ci-dependencies.sh stargate-ui.sh; do bash -n "$script"; done
           node --check web/assets/js/sales.js
           node --check web/assets/js/panel-alerts.js
+          node test_unit/panel_alerts_test.js
           node test_unit/sales_delivery_ui_test.js
           test ! -f .gitmodules
           test -f third_party/Xray-core/go.mod

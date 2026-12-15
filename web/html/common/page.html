@@ -219,9 +219,20 @@
 <dialog id="panel-alerts" aria-labelledby="panel-alert-title"
     data-api="{{ .base_path }}panel/sales" data-telegram="{{ .base_path }}panel/settings?tab=telegram"
     data-title='{{ i18n "sales.alerts" }}'
-    data-seen='{{ i18n "sales.seen" }}' data-empty='{{ i18n "noData" }}' data-remaining='{{ i18n "sales.remaining" }}'>
-  <header><h2 id="panel-alert-title">{{ i18n "sales.alerts" }}</h2><button id="panel-alert-close" type="button" class="ant-btn">{{ i18n "close" }} <span aria-hidden="true">×</span></button></header>
+    data-seen='{{ i18n "sales.seen" }}' data-empty='{{ i18n "sales.alertsEmptyUnread" }}' data-archive-empty='{{ i18n "sales.alertsEmptyArchive" }}' data-error='{{ i18n "sales.alertsError" }}' data-remaining='{{ i18n "sales.remaining" }}'>
+  <header>
+    <div class="panel-alert-heading"><h2 id="panel-alert-title">{{ i18n "sales.alerts" }}</h2><button id="panel-alert-close" type="button" class="ant-btn">{{ i18n "close" }} <span aria-hidden="true">×</span></button></div>
+    <div class="panel-alert-toolbar">
+      <div class="panel-alert-tabs" role="group" aria-label='{{ i18n "sales.alerts" }}'>
+        <button id="panel-alert-unread" class="ant-btn" type="button" aria-pressed="true">{{ i18n "sales.alertsUnread" }} <span id="panel-alert-unread-count">0</span></button>
+        <button id="panel-alert-archive" class="ant-btn" type="button" aria-pressed="false">{{ i18n "sales.alertsArchive" }} <span id="panel-alert-archive-count">0</span></button>
+      </div>
+      <button id="panel-alert-mark-all" class="ant-btn" type="button" disabled>{{ i18n "sales.alertsMarkAll" }}</button>
+    </div>
+    <p id="panel-alert-error" role="alert" hidden></p>
+  </header>
   <div id="panel-alert-rows" aria-live="polite"></div>
+  <footer id="panel-alert-pages" hidden><button type="button" id="panel-alert-prev" class="ant-btn" aria-label='{{ i18n "sales.alertsPrevious" }}'>‹ {{ i18n "sales.alertsPrevious" }}</button><span id="panel-alert-page"></span><button type="button" id="panel-alert-next" class="ant-btn" aria-label='{{ i18n "sales.alertsNext" }}'>{{ i18n "sales.alertsNext" }} ›</button></footer>
 </dialog>
 <link rel="stylesheet" href="{{ .base_path }}assets/css/panel-alerts.css?{{ .asset_ver }}">
 <script src="{{ .base_path }}assets/js/panel-alerts.js?{{ .asset_ver }}"></script>
