@@ -20,6 +20,7 @@ import (
 // The reservation covers the interval before the next status snapshot.
 const ovpnAuthPendingTTL = 120 * time.Second
 const ovpnAuthStatusGrace = 15 * time.Second
+const ovpnPendingReclaimGrace = 10 * time.Second
 
 type ovpnSingleState struct {
 	Peer         string
@@ -72,6 +73,12 @@ func ovpnSinglePolicy(dir, proto, user string) (bool, bool) {
 
 // Status files are rewritten in place. Never treat a partial snapshot as empty.
 func ovpnSingleStatus(path, proto, user string) (map[string]bool, time.Time, error) {
+	return ovpnSingleStatusMode(path, proto, user, true)
+}
+
+// A pending row is not an established session. It can only protect a
+// reservation while the handshake is actually still visible.
+func ovpnSingleStatusMode(path, proto, user string, establishedOnly bool) (map[string]bool, time.Time, error) {
 	for i := 0; i < 8; i++ {
 		f, e := os.Open(path)
 		if os.IsNotExist(e) {
@@ -105,7 +112,10 @@ func ovpnSingleStatus(path, proto, user string) (map[string]bool, time.Time, err
 				complete = true
 			}
 			fields := strings.Split(l, "\t")
-			if len(fields) < 3 || fields[0] != "CLIENT_LIST" || fields[1] != user {
+			// Deferred TLS handshakes have a CLIENT_LIST row but no assigned
+			// virtual address. They are not established sessions and must never
+			// bypass reservations, bans, or the successful-connect streak reset.
+			if len(fields) < 5 || fields[0] != "CLIENT_LIST" || fields[1] != user || (establishedOnly && net.ParseIP(fields[3]) == nil && net.ParseIP(fields[4]) == nil) {
 				continue
 			}
 			h, p, e := net.SplitHostPort(fields[2])
@@ -171,6 +181,7 @@ const (
 	ovpnDenied ovpnAdmission = iota
 	ovpnAllowed
 	ovpnOccupied
+	ovpnPending
 	ovpnBlocked
 )
 
@@ -210,7 +221,9 @@ func ovpnSingleTry(dir, statusDir string, id int, proto, user, peer string, now 
 			}
 		}
 		violation, err := service.ReadOpenVPNRejectViolation(dir, user)
-		if err != nil { return false }
+		if err != nil {
+			return false
+		}
 		// Never revoke the established owner's TLS reauthentication, even
 		// during a temporary ban on new sessions.
 		if active[peer] && len(active) == 1 {
@@ -229,15 +242,27 @@ func ovpnSingleTry(dir, statusDir string, id int, proto, user, peer string, now 
 			decision = ovpnBlocked
 			return true
 		}
-		busy := func() bool {
+		busy := func(confirmed bool) bool {
+			if !confirmed {
+				decision = ovpnPending
+				return true // unconfirmed/stale reservation is NEVER a strike
+			}
 			decision = ovpnOccupied
-			if !count { return true }
+			if !count {
+				return true
+			}
 			violation.Record(now)
-			if violation.BlockedUntil > now.UnixMilli() { decision = ovpnBlocked }
+			if violation.BlockedUntil > now.UnixMilli() {
+				decision = ovpnBlocked
+			}
 			return service.SaveOpenVPNRejectViolation(dir, user, violation) == nil
 		}
 		for k := range active {
-			if k != peer { return busy() }
+			if k != peer {
+				ownerProto, _, _ := strings.Cut(k, "|")
+				stamp := stamps[ownerProto]
+				return busy(!stamp.IsZero() && now.Sub(stamp) <= ovpnAuthStatusGrace)
+			}
 		}
 		ttl := ovpnAuthPendingTTL
 		if state.Active {
@@ -248,13 +273,35 @@ func ovpnSingleTry(dir, statusDir string, id int, proto, user, peer string, now 
 			ownerProto, _, _ := strings.Cut(state.Peer, "|")
 			stamp := stamps[ownerProto]
 			if stamp.IsZero() || now.Sub(stamp) > ovpnAuthStatusGrace || stamp.Before(state.At) {
-				if state.Peer == peer { decision = ovpnAllowed; return true }
-				return busy()
+				if state.Peer == peer {
+					decision = ovpnAllowed
+					return true
+				}
+				return busy(false)
+			}
+		}
+		// Reclaim an abandoned pre-connect reservation early, but only
+		// after a complete fresh snapshot confirms its endpoint vanished.
+		// Never expire a still-visible pending handshake just to admit a rival.
+		if state.Peer != "" && !state.Active && state.Peer != peer {
+			ownerProto, _, _ := strings.Cut(state.Peer, "|")
+			all, stamp, err := ovpnSingleStatusMode(filepath.Join(statusDir, fmt.Sprintf("status-%d-%s.log", id, ownerProto)), ownerProto, user, false)
+			if err != nil {
+				return busy(false)
+			}
+			if all[state.Peer] {
+				return busy(false)
+			}
+			if !stamp.IsZero() && !stamp.Before(state.At.Add(ovpnPendingReclaimGrace)) && now.Sub(stamp) <= ovpnAuthStatusGrace {
+				ttl = ovpnPendingReclaimGrace
 			}
 		}
 		if state.Peer != "" && now.Sub(state.At) < ttl {
-			if state.Peer == peer { decision = ovpnAllowed; return true }
-				return busy()
+			if state.Peer == peer {
+				decision = ovpnAllowed
+				return true
+			}
+			return busy(false)
 		}
 		state.Peer = peer
 		state.At = now
@@ -262,7 +309,9 @@ func ovpnSingleTry(dir, statusDir string, id int, proto, user, peer string, now 
 		decision = ovpnAllowed
 		return ovpnSaveSingle(path, state)
 	})
-	if !ok { return ovpnDenied }
+	if !ok {
+		return ovpnDenied
+	}
 	return decision
 }
 
@@ -303,10 +352,14 @@ func ovpnSingleUpdate(dir, proto, user, peer string, release bool, now time.Time
 			// rejection streak, not a mere TLS reauthentication.
 			if !state.Active {
 				v, err := service.ReadOpenVPNRejectViolation(dir, user)
-				if err != nil { return false }
+				if err != nil {
+					return false
+				}
 				if v.Consecutive != 0 && v.BlockedUntil <= now.UnixMilli() {
 					v.Consecutive = 0
-					if service.SaveOpenVPNRejectViolation(dir, user, v) != nil { return false }
+					if service.SaveOpenVPNRejectViolation(dir, user, v) != nil {
+						return false
+					}
 				}
 			}
 			state.Active = true
@@ -328,4 +381,15 @@ func ovpnUpdateSingle(id int, user string, release bool) bool {
 		fmt.Fprintln(os.Stderr, "OpenVPN single-session state update failed")
 	}
 	return ok
+}
+
+func ovpnCancelPending(dir, user, peer string) {
+	ovpnSingleLocked(dir, user, func(path string, state ovpnSingleState) bool {
+		if state.Peer != peer || state.Active {
+			return true
+		}
+		state.Peer = ""
+		state.At = time.Time{}
+		return ovpnSaveSingle(path, state)
+	})
 }
