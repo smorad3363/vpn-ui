@@ -1060,6 +1060,7 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 		return
 	}
 
+	creationStarted := time.Now().UnixMilli()
 	needRestart, err := a.inboundService.AddInboundClient(data)
 	if err != nil {
 		// The reservation paid for an account that never landed. Give it back.
@@ -1117,6 +1118,7 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 		}
 	}
 	a.reconcileForInbounds(unionInboundIds(membershipIds, projected), needRestart)
+	service.RecordAccountSalesOrigin(currentUserId(c), data, c.Request.Host, creationStarted)
 	service.EnqueueOpenVPNDelivery(currentUserId(c), data, c.Request.Host, browserHost(c))
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientAddSuccess"), nil)
 }

@@ -44,6 +44,8 @@ jobs:
           node test_unit/export_test/model.test.js
           node test_unit/client_preview_test.js
           node test_unit/client_card_test.js
+          npm install --prefix "$RUNNER_TEMP/vue-compiler" --ignore-scripts --no-audit --no-fund vue-template-compiler@2.7.16
+          NODE_PATH="$RUNNER_TEMP/vue-compiler/node_modules" python3 test_unit/client_locale_compile_test.py
       - name: Compile the panel with the production build script
         run: |
           ./build.sh --quick --skip-bundle --arch amd64

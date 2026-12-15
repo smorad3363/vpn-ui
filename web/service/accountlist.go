@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
@@ -25,13 +26,13 @@ import (
 // AccountMembershipView is one inbound an account is served on, named the way an
 // operator recognises it rather than by id alone.
 type AccountMembershipView struct {
-	InboundId int    `json:"inboundId"`
-	Protocol  string `json:"protocol"`
-	Remark    string `json:"remark"`
-	Port      int    `json:"port"`
-	Enable    bool   `json:"enable"`
-	Slot      *int   `json:"slot"`
-	PanelUDPEnabled bool `json:"panelUdpEnabled"`
+	InboundId       int    `json:"inboundId"`
+	Protocol        string `json:"protocol"`
+	Remark          string `json:"remark"`
+	Port            int    `json:"port"`
+	Enable          bool   `json:"enable"`
+	Slot            *int   `json:"slot"`
+	PanelUDPEnabled bool   `json:"panelUdpEnabled"`
 	// Method is the shadowsocks cipher, and empty for every other protocol. It is
 	// reported because a 2022-blake3 cipher refuses a user password that is not
 	// base64 of its exact key length, so a form offering ONE password for an
@@ -78,15 +79,17 @@ type AccountCredentials struct {
 
 // AccountRow is one line of the Clients table.
 type AccountRow struct {
-	Id         int    `json:"id"`
-	Email      string `json:"email"`
-	Enable     bool   `json:"enable"`
-	SubID      string `json:"subId"`
-	Comment    string `json:"comment"`
-	TotalGB    int64  `json:"totalGB"`    // bytes, despite the name
-	ExpiryTime int64  `json:"expiryTime"` // ms; negative = delayed start
-	Reset      int    `json:"reset"`
-	LimitIP    int    `json:"limitIp"`
+	OriginBotID int64  `json:"originBotId"`
+	OriginBot   string `json:"originBot"`
+	Id          int    `json:"id"`
+	Email       string `json:"email"`
+	Enable      bool   `json:"enable"`
+	SubID       string `json:"subId"`
+	Comment     string `json:"comment"`
+	TotalGB     int64  `json:"totalGB"`    // bytes, despite the name
+	ExpiryTime  int64  `json:"expiryTime"` // ms; negative = delayed start
+	Reset       int    `json:"reset"`
+	LimitIP     int    `json:"limitIp"`
 	// TgID is the Telegram chat the bot notifies. Reported so the Clients form can
 	// edit it without a second read; 0 means the account is not linked.
 	TgID int64 `json:"tgId"`
@@ -103,15 +106,15 @@ type AccountRow struct {
 	// LimitIP above is the IP-limit override and is deliberately NOT one of these: it
 	// is a plain int that predates the feature, where 0 already means "inherit" (see
 	// resolveIPLimit).
-	SpeedLimitDown    *int                    `json:"speedLimitDown"`
-	SpeedLimitUp      *int                    `json:"speedLimitUp"`
-	UserLimitOverride *int                    `json:"userLimitOverride"`
-	EffectiveSpeedDownBps int64 `json:"effectiveSpeedDownBps"`
-	EffectiveSpeedUpBps int64 `json:"effectiveSpeedUpBps"`
-	SpeedLimitPendingAfter int64 `json:"speedLimitPendingAfter"`
-	Up                int64                   `json:"up"`
-	Down              int64                   `json:"down"`
-	Memberships       []AccountMembershipView `json:"memberships"`
+	SpeedLimitDown         *int                    `json:"speedLimitDown"`
+	SpeedLimitUp           *int                    `json:"speedLimitUp"`
+	UserLimitOverride      *int                    `json:"userLimitOverride"`
+	EffectiveSpeedDownBps  int64                   `json:"effectiveSpeedDownBps"`
+	EffectiveSpeedUpBps    int64                   `json:"effectiveSpeedUpBps"`
+	SpeedLimitPendingAfter int64                   `json:"speedLimitPendingAfter"`
+	Up                     int64                   `json:"up"`
+	Down                   int64                   `json:"down"`
+	Memberships            []AccountMembershipView `json:"memberships"`
 	// Credentials is set only when Memberships is empty. See AccountCredentials.
 	Credentials *AccountCredentials `json:"credentials,omitempty"`
 	// OwnedByReseller is the reseller's user id, or 0 for a house account. Shown
@@ -120,11 +123,17 @@ type AccountRow struct {
 }
 
 // AccountListResult is one page of the Clients table.
+type AccountOriginOption struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
 type AccountListResult struct {
-	Rows  []AccountRow `json:"rows"`
-	Total int          `json:"total"` // rows matching the search, before paging
-	Page  int          `json:"page"`
-	Size  int          `json:"size"`
+	Origins      []AccountOriginOption `json:"origins"`
+	OriginFilter string                `json:"originFilter"`
+	Rows         []AccountRow          `json:"rows"`
+	Total        int                   `json:"total"` // rows matching the search, before paging
+	Page         int                   `json:"page"`
+	Size         int                   `json:"size"`
 	// Sort echoes back the ordering that was actually applied, normalised. The menu
 	// ticks its selected item from THIS rather than from what it asked for, so a key
 	// the server does not know falls back visibly instead of leaving the menu
@@ -159,7 +168,7 @@ const (
 //     other sellers' customers too;
 //   - an ordinary admin sees accounts with at least one membership on an inbound
 //     they hold, which is exactly what the Inbounds page already shows them.
-func (s *AccountService) ListAccounts(user *model.User, page, size int, search, sortKey string) (*AccountListResult, error) {
+func (s *AccountService) ListAccounts(user *model.User, page, size int, search, sortKey string, originFilters ...string) (*AccountListResult, error) {
 	if user == nil {
 		// No identity, no rows. Never an unscoped list.
 		return &AccountListResult{Rows: []AccountRow{}, Sort: AccountSortNewest}, nil
@@ -201,7 +210,7 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 		limitUsage[t.Email] = t.Up + t.Down
 	}
 	policies := loadSpeedLimitPolicies()
-	type rateView struct { down, up int64 }
+	type rateView struct{ down, up int64 }
 	rates := make(map[string]rateView)
 	for _, limit := range computeSpeedLimits(policies, limitUsage, nil) {
 		rates[limit.Email] = rateView{limit.DownBps, limit.UpBps}
@@ -230,6 +239,23 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 		return nil, err
 	}
 
+	var originRows []model.AccountSalesOrigin
+	if err := db.Find(&originRows).Error; err != nil {
+		return nil, err
+	}
+	origins := make(map[int]model.AccountSalesOrigin, len(originRows))
+	for _, o := range originRows {
+		origins[o.AccountID] = o
+	}
+	originFilter := ""
+	if len(originFilters) > 0 {
+		originFilter = originFilters[0]
+	}
+	selectedBot, parseErr := strconv.ParseInt(originFilter, 10, 64)
+	if originFilter != "" && originFilter != "unknown" && (parseErr != nil || selectedBot <= 0) {
+		originFilter = ""
+	}
+	availableOrigins := map[int64]string{}
 	needle := strings.ToLower(strings.TrimSpace(search))
 	rows := make([]AccountRow, 0, len(accounts))
 	// When each account was created, for the newest/oldest orderings. Kept beside
@@ -244,20 +270,34 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 		if !visible(account, mine) {
 			continue
 		}
+		origin := origins[account.Id]
+		if origin.AccountCreatedAt != account.CreatedAt {
+			origin = model.AccountSalesOrigin{}
+		}
+		if origin.BotID > 0 {
+			availableOrigins[origin.BotID] = origin.BotUsername
+		}
+		if originFilter == "unknown" && origin.BotID != 0 {
+			continue
+		}
+		if originFilter != "" && originFilter != "unknown" && origin.BotID != selectedBot {
+			continue
+		}
 		if needle != "" && !accountMatches(account, mine, needle) {
 			continue
 		}
 		row := AccountRow{
+			OriginBotID: origin.BotID, OriginBot: origin.BotUsername,
 			Id: account.Id, Email: account.Email, Enable: account.Enable,
 			SubID: account.SubID, Comment: account.Comment,
 			TotalGB: account.TotalGB, ExpiryTime: account.ExpiryTime,
 			Reset: account.Reset, LimitIP: account.LimitIP, TgID: account.TgID,
 			SpeedLimitDown: account.SpeedLimitDown, SpeedLimitUp: account.SpeedLimitUp,
-			UserLimitOverride: account.UserLimitOverride,
-			EffectiveSpeedDownBps: rates[account.Email].down,
-			EffectiveSpeedUpBps: rates[account.Email].up,
+			UserLimitOverride:      account.UserLimitOverride,
+			EffectiveSpeedDownBps:  rates[account.Email].down,
+			EffectiveSpeedUpBps:    rates[account.Email].up,
 			SpeedLimitPendingAfter: pending[account.Email],
-			Memberships:       mine, OwnedByReseller: owner[key],
+			Memberships:            mine, OwnedByReseller: owner[key],
 		}
 		if len(mine) == 0 {
 			// Nothing serves it, so no settings blob carries its credentials and this
@@ -313,7 +353,18 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 	if end > total {
 		end = total
 	}
+	options := make([]AccountOriginOption, 0, len(availableOrigins))
+	for id, name := range availableOrigins {
+		options = append(options, AccountOriginOption{ID: id, Name: name})
+	}
+	sort.Slice(options, func(i, j int) bool {
+		if options[i].Name == options[j].Name {
+			return options[i].ID < options[j].ID
+		}
+		return options[i].Name < options[j].Name
+	})
 	return &AccountListResult{
+		Origins: options, OriginFilter: originFilter,
 		Rows: rows[start:end], Total: total, Page: page, Size: size,
 		Sort: sortKey,
 	}, nil

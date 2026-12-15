@@ -1,33 +1,15 @@
 {{define "modals/accountInfoModal"}}
-<!--
-  Account Info: the whole account in one place.
 
-  Everything else on the Clients page is per-MEMBERSHIP. The icon row inside the
-  expander speaks for one inbound, and the "More Information" modal it opens is
-  inbound-centric: an account on six inbounds needs six visits to see itself, and
-  the subscription URL, which belongs to the account, is reprinted inside each one.
-
-  This is the other half: the account pinned on the left (identity, health, quota,
-  runway, its one subscription with its QR, and the exports that cover everything),
-  with the memberships on the right, each opening to whatever that protocol
-  actually gives the customer.
-
-  The artifacts are NOT rendered from a second implementation. AccountExport.
-  buildCards() already normalises every protocol family into one card shape for the
-  TXT and PDF exports; this renders the same cards on screen, so the panel can never
-  disagree with the file it just produced. That is also why a row fetches on expand
-  rather than up front: WireGuard, AmneziaWG and SSH cards come from the backend.
--->
 <a-modal id="account-info-modal" v-model="accountInfoModal.visible"
   :title='accountInfoModal.row ? accountInfoModal.row.email : "{{ i18n "pages.clients.accountInfo" }}"'
   :closable="true" :mask-closable="true" :class="themeSwitcher.currentTheme"
   :footer="null" :width="1000" wrap-class-name="bo-client-account-dialog">
   <div class="ai-dos" v-if="accountInfoModal.row">
 
-    <!-- ============ the account, pinned ============ -->
+    
     <div class="ai-side">
       <div class="ai-who">
-        <div class="ai-av">[[ initials ]]</div>
+        
         <div class="ai-who-t">
           <div class="ai-email">[[ row.email ]]</div>
           <div class="ai-sub-note" v-if="row.comment">[[ row.comment ]]</div>
@@ -42,8 +24,7 @@
         <span class="ai-chip warn" v-if="frozen">{{ i18n "pages.client.frozen" }}</span>
       </div>
 
-      <!-- The account's one subscription. It is per ACCOUNT, not per membership:
-           a single subId is projected onto every inbound serving it. -->
+      
       <template v-if="subSettings.enable && row.subId">
         <div class="ai-lbl">{{ i18n "pages.settings.subSettings" }}</div>
         <div class="ai-qr-wrap">
@@ -90,9 +71,7 @@
       </div>
       <div class="ai-sep"></div>
 
-      <!-- Covers every membership at once: accountTargets() fans the export out
-           over all of them, so the file carries every protocol the customer was
-           sold. Not instant, hence the spinner: the cards fetch per membership. -->
+      
       <div class="ai-btns">
         <a-button size="small" type="primary" icon="file-text"
           :loading="exporting === 'txt'" @click="exportAll('txt')">
@@ -105,7 +84,7 @@
       </div>
     </div>
 
-    <!-- ============ the memberships ============ -->
+    
     <div class="ai-mem">
       <div class="ai-mem-head">
         <span class="ai-lbl">{{ i18n "menu.inbounds" }}</span>
@@ -125,7 +104,7 @@
           <span class="ai-item-sp"></span>
           <span class="ai-chip err" v-if="!m.enabled">{{ i18n "disabled" }}</span>
           <span class="ai-item-use">[[ m.used ]]</span>
-          <!-- This membership only. The pair on the left is the whole account. -->
+          
           <span class="ai-item-exp" @click.stop>
             <a-tooltip>
               <template slot="title">{{ i18n "pages.inbounds.exportTxt" }}</template>
@@ -143,7 +122,7 @@
 
         <div class="ai-item-b" v-if="accountInfoModal.open === m.record.id">
           <div class="ai-btns" v-if="m.record.isOpenvpn">
-            <openvpn-download :record="m.record" :email="m.client.email"></openvpn-download>
+            <openvpn-download :record="m.record" :email="m.client.email" :udp-enabled="app && app.cardUDPEnabled ? app.cardUDPEnabled(row,m.record) : false" :card="true"></openvpn-download>
           </div>
           <a-spin :spinning="!!accountInfoModal.loading[m.record.id]">
             <div v-if="cardsFor(m.record.id).length === 0 && !accountInfoModal.loading[m.record.id]"
@@ -152,8 +131,7 @@
             <div class="ai-card" v-for="(card, ci) in cardsFor(m.record.id)" :key="ci">
               <div class="ai-card-t" v-if="cardsFor(m.record.id).length > 1">[[ card.remark ]]</div>
 
-              <!-- A scannable payload: a share link, or a WireGuard/AmneziaWG .conf.
-                   The QR carries whichever it is, exactly as the PDF draws it. -->
+              
               <div class="ai-art" v-if="card.qr">
                 <canvas :id="'ai-qr-' + m.record.id + '-' + ci" class="ai-art-qr ai-zoomable"
                   @click="openZoom(card.qr, m.record.remark || ('#' + m.record.id))"></canvas>
@@ -173,9 +151,7 @@
                 </div>
               </div>
 
-              <!-- No importable payload: the dial-in VPNs authenticate with what
-                   the operator reads out. hideUserPass is set for ikev2 on psk or
-                   eap-tls, where the pair authenticates nothing next to the key. -->
+              
               <div v-else class="ai-creds">
                 <div class="ai-kv" v-if="card.server">
                   <span class="k">{{ i18n "pages.xray.outbound.address" }}</span>
@@ -183,12 +159,11 @@
                 </div>
                 <div class="ai-kv" v-if="card.username && !card.hideUserPass">
                   <span class="k">{{ i18n "username" }}</span>
-                  <span class="v mono">[[ card.username ]]</span>
+                  <span class="v mono">[[ card.username ]]</span><a-button size="small" icon="copy" aria-label='{{ i18n "copy" }}' @click="copy(card.username)"></a-button>
                 </div>
                 <div class="ai-kv" v-if="card.password && !card.hideUserPass">
                   <span class="k">{{ i18n "password" }}</span>
-                  <span class="v mono">[[ revealPassword === card ? card.password : '••••••••' ]]</span>
-                  <a-button size="small" :icon="revealPassword === card ? 'eye-invisible' : 'eye'" aria-label='{{ i18n "password" }}' @click="revealPassword = revealPassword === card ? null : card"></a-button>
+                  <span class="v mono">[[ card.password ]]</span>
                   <a-button size="small" icon="copy" aria-label='{{ i18n "copy" }}' @click="copy(card.password)"></a-button>
                 </div>
                 <div class="ai-kv" v-if="card.uuid">
@@ -206,8 +181,7 @@
               </div>
             </div>
 
-            <!-- Everything the old per-membership modal was for, kept where the
-                 membership already is rather than behind a second window. -->
+            
             <div class="ai-lbl ai-more">{{ i18n "info" }}</div>
             <div class="ai-kv">
               <span class="k">{{ i18n "pages.inbounds.protocol" }}</span>
@@ -231,9 +205,7 @@
     </div>
   </div>
 
-  <!-- The enlarged code. A QR at 104px in a list is there to be recognised, not
-       scanned; this is the one that gets pointed at with a phone across a desk.
-       Nested inside the same root so it shares this modal's Vue instance. -->
+  
   <a-modal id="account-info-zoom" v-model="accountInfoModal.zoom.visible"
     :title="accountInfoModal.zoom.title" :closable="true" :mask-closable="true"
     :class="themeSwitcher.currentTheme" :footer="null" :width="380">
@@ -289,7 +261,7 @@
       revealPassword: null,
     },
     watch: {
-      'accountInfoModal.visible'() { this.revealPassword = null; },
+      'accountInfoModal.visible'(v) { this.revealPassword = null; if(v) this.$nextTick(() => { if(this.accountInfoModal.visible && this.memberships.length === 1 && this.accountInfoModal.open == null) this.toggle(this.memberships[0].record.id); }); },
       'accountInfoModal.open'() { this.revealPassword = null; },
     },
     computed: {

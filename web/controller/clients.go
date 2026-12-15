@@ -57,7 +57,7 @@ func (a *ClientsController) list(c *gin.Context) {
 	page, _ := strconv.Atoi(c.Query("page"))
 	size, _ := strconv.Atoi(c.Query("size"))
 	result, err := accountService.ListAccounts(session.GetLoginUser(c), page, size,
-		c.Query("search"), c.Query("sort"))
+		c.Query("search"), c.Query("sort"), c.Query("originBot"))
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
