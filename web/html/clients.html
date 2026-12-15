@@ -1,122 +1,77 @@
-{{ define "component/clientsSecondaryActions" }}
-<a-dropdown :trigger="['click']">
-  <a-button class="bo-client-op" icon="more" aria-label="More actions" @click="e => e.preventDefault()"></a-button>
-  <a-menu slot="overlay" :theme="themeSwitcher.currentTheme" @click="e => rowAction(e.key, row)">
-    <a-menu-item key="exportTxt" v-if="isServed(row)">
-                            <a-icon type="file-text"></a-icon>{{ i18n "pages.inbounds.exportTxt" }}
-                          </a-menu-item>
-    <a-menu-item key="exportPdf" v-if="isServed(row)">
-                            <a-icon type="file-pdf"></a-icon>{{ i18n "pages.inbounds.exportPdf" }}
-                          </a-menu-item>
-    <a-menu-item key="reset" v-if="isServed(row)">
-                            <a-icon type="retweet"></a-icon>{{ i18n "pages.inbounds.resetTraffic" }}
-                          </a-menu-item>
-    <a-menu-divider v-if="isServed(row)"></a-menu-divider>
-    <a-menu-item key="delete">
-                            <span :style="{ color: 'var(--error)' }">
-                              <a-icon type="delete"></a-icon>{{ i18n "delete" }}
-                            </span>
-                          </a-menu-item>
-  </a-menu>
-</a-dropdown>
+{{ define "component/clientTableUsageV3" }}
+<div class="bo-tu">
+  <div class="bo-tu-head"><b>[[ sizeFormat(row.up + row.down) ]]</b><span>/ [[ row.totalGB > 0 ? sizeFormat(row.totalGB) : '∞' ]]</span><a-button v-if="isServed(row)" icon="retweet" size="small" class="bo-card-reset" title='{{ i18n "pages.inbounds.resetTraffic" }}' aria-label='{{ i18n "pages.inbounds.resetTraffic" }}' @click.stop="rowAction('reset',row)"></a-button></div>
+  <div class="bo-card-traffic-bar" :class="meterClass(row)" role="img" :aria-label="row.totalGB > 0 ? usedPercent(row) + '%' : 'Download / upload'"><i class="bo-card-down" :style="{width:trafficPart(row,'down')+'%'}"></i><i class="bo-card-up" :style="{width:trafficPart(row,'up')+'%'}"></i></div>
+  <div class="bo-tu-foot"><span>↓ [[ sizeFormat(row.down) ]]</span><span>↑ [[ sizeFormat(row.up) ]]</span><b v-if="row.totalGB > 0">[[ usedPercent(row) ]]%</b></div>
+  <div v-if="row.effectiveSpeedDownBps > 0 || row.effectiveSpeedUpBps > 0" class="bo-tspeed limited"><a-icon type="dashboard"></a-icon> ↓ [[ cardRate(row.effectiveSpeedDownBps) ]] · ↑ [[ cardRate(row.effectiveSpeedUpBps) ]]</div>
+  <div v-if="row.speedLimitPendingAfter > 0 && (!row.totalGB || row.totalGB >= row.speedLimitPendingAfter)" class="bo-tspeed"><a-icon type="clock-circle"></a-icon> Limit after [[ sizeFormat(row.speedLimitPendingAfter) ]]</div>
+</div>
 {{ end }}
-{{ define "component/clientsMembershipList" }}
-<div class="bo-mb-list">
-                      <template v-for="record in accountInbounds(row)">
-                        <div class="bo-mb" :key="record.id"
-                          :class="{ off: !membershipEnabled(row, record) }"
-                          v-for="client in accountClientIn(row, record)">
-                          <div class="bo-mb-id">
-                            <!-- Live ON THIS INBOUND, not "this account is live
-                                 somewhere". The lamp above the expander answers the
-                                 account-wide question; repeating that answer here lit
-                                 every membership of a customer connected over one of
-                                 them. A hollow lamp means this inbound saw no traffic
-                                 last tick; a ringed one means it did. -->
-                            <a-tooltip>
-                              <template slot="title">
-                                [[ membershipOnlineText(record, client.email) ]]
-                              </template>
-                              <span class="bo-mb-lamp"
-                                :class="membershipLampClass(record, client.email)"></span>
-                            </a-tooltip>
-                            <a-tag :style="{ margin: '0' }" class="bo-proto"
-                              :class="'bo-proto--' + protocolFamily(record.protocol)">
-                              [[ ProtocolLabels[record.protocol] || record.protocol ]]
-                            </a-tag>
-                            <span class="bo-mb-name">[[ record.remark || ('#' + record.id) ]]</span>
-                            <span class="bo-mb-port">:[[ record.port ]]</span>
-                          </div>
-
-                          <!-- What the operator hands the customer FOR THIS INBOUND,
-                               which is a different artifact per protocol family: the
-                               share link a client imports, or the login pair a
-                               dial-in protocol authenticates with. Both are
-                               per-inbound, which is why neither can be shown once on
-                               the account row above. -->
-                          <div class="bo-mb-cred" v-if="membershipCredentials(record, client).length">
-                            <a-tooltip v-for="cred in membershipCredentials(record, client)" :key="cred.key">
-                              <template slot="title">
-                                [[ cred.label ]] &middot; {{ i18n "copy" }}
-                                <div class="bo-mb-cred-full">[[ cred.key === 'pass' ? '••••••••' : cred.value ]]</div>
-                              </template>
-                              <span class="bo-mb-cred-one" @click="copyText(cred.value)">
-                                <span class="bo-mb-cred-k">[[ cred.short ]]</span>
-                                <span class="bo-mb-cred-v">[[ cred.key === 'pass' ? '••••••••' : cred.value ]]</span>
-                                <a-icon type="copy"></a-icon>
-                              </span>
-                            </a-tooltip>
-                          </div>
-                          <span v-else class="bo-mb-cred"></span>
-
-                          <!-- This inbound's own bytes, except where the core cannot
-                               say. Xray counts per ACCOUNT with no inbound in the
-                               stat name, so for a vmess/vless/trojan/... membership
-                               the figure is the account's unattributed remainder,
-                               shared with every other Xray inbound serving it. That
-                               is marked rather than hidden: the alternative was a
-                               zero, which reads as "never used" and is false. -->
-                          <a-popover :overlay-class-name="themeSwitcher.currentTheme">
-                            <template slot="content">
-                              <table cellpadding="2">
-                                <tr>
-                                  <td>&uarr; [[ sizeFormat(getInboundUpStats(record, client.email)) ]]</td>
-                                  <td>&darr; [[ sizeFormat(getInboundDownStats(record, client.email)) ]]</td>
-                                </tr>
-                                <tr>
-                                  <td>{{ i18n "pages.inbounds.allTimeTraffic" }}</td>
-                                  <td>[[ sizeFormat(getInboundAllTime(record, client.email)) ]]</td>
-                                </tr>
-                                <tr v-if="isSharedStats(record, client.email)">
-                                  <td colspan="2" class="bo-mb-shared-note">
-                                    {{ i18n "pages.clients.sharedUsageHint" }}
-                                  </td>
-                                </tr>
-                              </table>
-                            </template>
-                            <div class="bo-mb-use">
-                              <b>[[ sizeFormat(getInboundSumStats(record, client.email)) ]]</b>
-                              <span v-if="isSharedStats(record, client.email)"
-                                class="bo-mb-shared">{{ i18n "pages.clients.sharedUsage" }}</span>
-                            </div>
-                          </a-popover>
-
-                          <div class="bo-mb-actions">
-                            <a-space :size="10">
-                              <!-- Per-inbound, unlike the row above: it takes the
-                                   account off ONE inbound and leaves the rest
-                                   serving it. -->
-                              <a-tooltip>
-                                <template slot="title">{{ i18n "pages.inbounds.enable" }}</template>
-                                <a-switch size="small" :checked="!!client.enable"
-                                  @change="v => switchEnableClient(record.id, client, v)"></a-switch>
-                              </a-tooltip>
-                              {{template "component/clientsMembershipActionIcons"}}
-                            </a-space>
-                          </div>
-                        </div>
-                      </template>
-                    </div>
+{{ define "component/clientTableMembershipV3" }}
+<div class="bo-table-connections">
+  <span v-if="!isServed(row)" class="bo-card-no-inbound">{{ i18n "pages.clients.noInbounds" }}</span>
+  <div v-for="record in accountInbounds(row)" :key="record.id" class="bo-tconn">
+    <template v-for="client in accountClientIn(row,record)">
+      <div class="bo-tconn-id" :key="'id-'+record.id"><span class="bo-mb-lamp" :class="membershipLampClass(record,client.email)" :title="membershipOnlineText(record,client.email)"></span><span class="bo-tproto">[[ ProtocolLabels[record.protocol] || record.protocol ]]</span><span class="bo-tconn-name" :title="record.remark">[[ record.remark || ('#'+record.id) ]] :[[ record.port ]]</span><a-switch size="small" :checked="!!client.enable" :aria-label="record.remark" @change="v => switchEnableClient(record.id,client,v)"></a-switch><span class="bo-tconn-use" v-if="row.memberships.length > 1">[[ sizeFormat(getInboundSumStats(record,client.email)) ]]<span v-if="isSharedStats(record,client.email)" title='{{ i18n "pages.clients.sharedUsageHint" }}'> · {{ i18n "pages.clients.sharedUsage" }}</span></span></div>
+      <div class="bo-tconn-cred" :key="'cred-'+record.id" v-if="membershipCredentials(record,client).length"><button type="button" class="bo-tcred" v-for="cred in membershipCredentials(record,client)" :key="cred.key" :class="{'is-login': cred.key === 'user' || cred.key === 'pass'}" :aria-label="cred.label" title='{{ i18n "copy" }}' @click.stop="copyText(cred.value)"><span>[[ cred.short ]]</span><b>[[ cred.value ]]</b><a-icon type="copy"></a-icon></button></div>
+      <div class="bo-tconn-actions" :key="'actions-'+record.id"><openvpn-download v-if="record.isOpenvpn" :record="record" :email="client.email" :udp-enabled="cardUDPEnabled(row,record)" :card="true"></openvpn-download><div class="bo-client-actions">{{ template "component/clientProtocolActions" }}{{ template "component/clientCardMembershipMaintenance" }}</div></div>
+    </template>
+    <div v-if="!accountClientIn(row,record).length" class="bo-card-no-inbound">[[ record.remark ]] :[[ record.port ]]</div>
+  </div>
+  <div v-for="m in missingCardMemberships(row)" :key="'missing-'+m.inboundId" class="bo-card-no-inbound">[[ ProtocolLabels[m.protocol] || m.protocol ]] · [[ m.remark ]] :[[ m.port ]]</div>
+</div>
+{{ end }}
+{{ define "component/clientUsageV2" }}
+  <div class="bo-card-traffic">
+    <div class="bo-card-quota-head">
+      <span class="bo-card-section-label">{{ i18n "pages.clients.quota" }}</span>
+      <span v-if="row.effectiveSpeedDownBps > 0 || row.effectiveSpeedUpBps > 0" class="bo-quota-limit is-active"  :title="row.speedLimitPendingAfter > 0 ? 'Active speed limit; additional threshold: ' + sizeFormat(row.speedLimitPendingAfter) : 'Active speed limit'"><a-icon type="dashboard"></a-icon> ↓ [[ cardRate(row.effectiveSpeedDownBps) ]] · ↑ [[ cardRate(row.effectiveSpeedUpBps) ]]</span>
+      <span v-else-if="row.speedLimitPendingAfter > 0 && (!row.totalGB || row.totalGB >= row.speedLimitPendingAfter)" class="bo-quota-limit" title="Speed limit starts after this traffic threshold"><a-icon type="clock-circle"></a-icon> Limit after [[ sizeFormat(row.speedLimitPendingAfter) ]]</span>
+    </div>
+    <div class="bo-card-traffic-top">
+      <div class="bo-card-traffic-value"><b>[[ sizeFormat(row.up + row.down) ]]</b><span> / [[ row.totalGB > 0 ? sizeFormat(row.totalGB) : '∞' ]]</span></div>
+      <a-button v-if="isServed(row)" class="bo-card-reset" icon="retweet" size="small" title='{{ i18n "pages.inbounds.resetTraffic" }}' aria-label='{{ i18n "pages.inbounds.resetTraffic" }}' @click.stop="rowAction('reset',row)"></a-button>
+    </div>
+    <div class="bo-card-traffic-bar" :class="meterClass(row)" role="img" :aria-label="row.totalGB > 0 ? usedPercent(row) + '%' : 'Download / upload'">
+      <i class="bo-card-down" :style="{width: trafficPart(row,'down') + '%'}"></i><i class="bo-card-up" :style="{width: trafficPart(row,'up') + '%'}"></i>
+    </div>
+    <div class="bo-card-traffic-legend"><span><i class="bo-legend-down"></i>↓ [[ sizeFormat(row.down) ]]</span><span><i class="bo-legend-up"></i>↑ [[ sizeFormat(row.up) ]]</span><b v-if="row.totalGB > 0">[[ usedPercent(row) ]]%</b><b v-else title="Download / upload ratio">∞</b></div>
+  </div>
+{{ end }}
+{{ define "component/clientMembershipV2" }}
+  <div v-if="!isServed(row)" class="bo-card-no-inbound">{{ i18n "pages.clients.noInbounds" }}</div>
+  <section v-for="record in accountInbounds(row)" :key="record.id" class="bo-card-membership">
+    <template v-for="client in accountClientIn(row,record)">
+      <div class="bo-card-membership-head" :key="'head-' + record.id">
+        <span class="bo-mb-lamp" :class="membershipLampClass(record,client.email)" :title="membershipOnlineText(record,client.email)"></span>
+        <span class="bo-card-protocol">[[ ProtocolLabels[record.protocol] || record.protocol ]]</span>
+        <span class="bo-card-inbound-name" :title="record.remark">[[ record.remark || ('#' + record.id) ]] :[[ record.port ]]</span>
+        <span v-if="row.memberships.length > 1" class="bo-card-membership-usage">[[ sizeFormat(getInboundSumStats(record,client.email)) ]]<span v-if="isSharedStats(record,client.email)" title='{{ i18n "pages.clients.sharedUsageHint" }}'> · {{ i18n "pages.clients.sharedUsage" }}</span></span>
+        <a-switch size="small" :checked="!!client.enable" :aria-label="record.remark" title='{{ i18n "pages.inbounds.enable" }}'  @change="v => switchEnableClient(record.id,client,v)"></a-switch>
+      </div>
+      <div v-if="membershipCredentials(record,client).length" class="bo-card-credentials" :key="'cred-' + record.id">
+        <button type="button" v-for="cred in membershipCredentials(record,client)" :key="cred.key" class="bo-card-credential" :class="{ 'is-login': cred.key === 'user' || cred.key === 'pass' }" title='{{ i18n "copy" }}' :aria-label="cred.label" @click.stop="copyText(cred.value)">
+          <span>[[ cred.short ]]</span><b>[[ cred.value ]]</b><a-icon type="copy"></a-icon>
+        </button>
+      </div>
+      <div class="bo-card-membership-actions" :key="'actions-' + record.id">
+        <openvpn-download v-if="record.isOpenvpn" :record="record" :email="client.email" :udp-enabled="cardUDPEnabled(row,record)" :card="true"></openvpn-download>
+        <div class="bo-client-actions">{{ template "component/clientProtocolActions" }}{{ template "component/clientCardMembershipMaintenance" }}</div>
+      </div>
+    </template>
+    <div v-if="!accountClientIn(row,record).length" class="bo-card-no-inbound">[[ record.remark ]] :[[ record.port ]] · {{ i18n "pages.clients.accountInfo" }}</div>
+  </section>
+  <div v-for="m in missingCardMemberships(row)" :key="'missing-' + m.inboundId" class="bo-card-no-inbound">[[ ProtocolLabels[m.protocol] || m.protocol ]] · [[ m.remark ]] :[[ m.port ]]</div>
+{{ end }}
+{{ define "component/clientAccountActionsV2" }}
+  <div class="bo-client-card-actions bo-account-actions">
+    <a-button class="bo-client-op" icon="edit" title='{{ i18n "edit" }}' aria-label='{{ i18n "edit" }}' @click.stop="openEdit(row)"></a-button>
+    <a-button v-if="subSettings.enable && row.subId" class="bo-client-op" icon="link" title='{{ i18n "pages.settings.subSettings" }}' aria-label='{{ i18n "pages.settings.subSettings" }}' @click.stop="showAccountSub(row)"></a-button>
+    <a-button class="bo-client-op" icon="info-circle" title='{{ i18n "pages.clients.accountInfo" }}' aria-label='{{ i18n "pages.clients.accountInfo" }}' @click.stop="showAccountInfo(row)"></a-button>
+    <a-button v-if="isServed(row) && isAccountFrozen(row)" class="bo-client-op" icon="play-circle" title='{{ i18n "pages.client.unfreeze" }}' aria-label='{{ i18n "pages.client.unfreeze" }}' @click.stop="rowAction('freeze',row)"></a-button>
+    <a-button v-else-if="isServed(row)" class="bo-client-op" icon="pause-circle" title='{{ i18n "pages.client.freeze" }}' aria-label='{{ i18n "pages.client.freeze" }}' @click.stop="rowAction('freeze',row)"></a-button>
+    <a-button class="bo-client-op bo-card-delete" icon="delete" title='{{ i18n "delete" }}' aria-label='{{ i18n "delete" }}' @click.stop="rowAction('delete',row)"></a-button>
+  </div>
 {{ end }}
 {{ template "page/head_start" .}}
 {{ template "page/head_end" .}}
@@ -159,6 +114,10 @@
                       :type="density === 'compact' ? 'primary' : 'default'"></a-button>
                   </a-tooltip>
 
+                  <a-button-group class="bo-view-switch" v-if="clientsWidth >= 1180">
+                    <a-button icon="unordered-list" :type="!narrowClients ? 'primary' : 'default'" title="Table" aria-label="Table" @click="setClientView('table')"></a-button>
+                    <a-button icon="appstore" :type="narrowClients ? 'primary' : 'default'" title="Cards" aria-label="Cards" @click="setClientView('cards')"></a-button>
+                  </a-button-group>
                   <a-button-group>
                     <a-button icon="sync" @click="manualRefresh" :loading="refreshing"></a-button>
                     <a-popover placement="bottomRight" trigger="click"
@@ -226,6 +185,11 @@
                     </a-menu>
                   </a-dropdown>
 
+                  <a-select class="bo-origin-filter" :value="originFilter" aria-label="Source bot" @change="pickOrigin">
+                    <a-select-option value="">All bots</a-select-option>
+                    <a-select-option v-for="o in originOptions" :key="String(o.id)" :value="String(o.id)">[[ '@'+o.name ]]</a-select-option>
+                    <a-select-option value="unknown">Unknown</a-select-option>
+                  </a-select>
                   <a-input-search class="bo-client-search"
                     v-model="search"
                     placeholder='{{ i18n "pages.clients.searchPlaceholder" }}'
@@ -257,14 +221,12 @@
               </a-card>
 
               <a-card class="bo-lg" :class="{ 'bo-lg--compact': density === 'compact' }">
-                <a-table v-if="!narrowClients"
+                <a-table v-if="!narrowClients" class="bo-users-table"
                   :columns="columns"
                   :data-source="clients"
                   :row-key="r => r.email"
-                  :row-selection="{ selectedRowKeys: selectedEmails, onChange: onSelectChange }"
+                  :row-selection="{ selectedRowKeys: selectedEmails, onChange: onSelectChange, columnWidth: 42 }"
                   :pagination="pagination"
-                  :expanded-row-keys="expandedRowKeys"
-                  v-on="{ expandedRowsChange: keys => { expandedRowKeys = keys; } }"
                   @change="onTableChange"
                   size="middle">
 
@@ -277,11 +239,11 @@
                     <div class="bo-lg-who">
                       <a-tooltip>
                         <template slot="title">[[ stateLabel(row) ]]</template>
-                        <span class="bo-lamp" :class="lampClass(row)"></span>
+                        <span class="bo-lamp" :class="cardConnectionClass(row)"></span>
                       </a-tooltip>
                       <div class="bo-lg-names">
-                        <button type="button" class="bo-lg-name bo-client-name-link" @click="showAccountInfo(row)">[[ row.email ]]</button><div class="bo-client-state">[[ stateLabel(row) ]]</div>
-                        <div class="bo-lg-note" v-if="row.comment" :title="row.comment">[[ row.comment ]]</div>
+                        <button type="button" class="bo-lg-name bo-client-name-link" @click="showAccountInfo(row)">[[ row.email ]]</button><div class="bo-client-state">[[ stateLabel(row) ]]</div><div class="bo-origin-meta"><span class="bo-origin-bot" :class="{'known': !!row.originBot}"><a-icon type="robot"></a-icon> [[ row.originBot ? '@'+row.originBot : 'Unknown' ]]</span><span v-if="row.comment" class="bo-origin-note">[[ row.comment ]]</span></div>
+                        
                       </div>
                     </div>
                   </template>
@@ -292,14 +254,7 @@
                        second: the bar answers "roughly how far", the numbers answer
                        the question anyone actually asks. -->
                   <template slot="dataCol" slot-scope="text, row">
-                    <div class="bo-lg-figs">
-                      <b>[[ sizeFormat(row.up + row.down) ]]</b>
-                      <template v-if="row.totalGB > 0"> / [[ sizeFormat(row.totalGB) ]]</template>
-                      <template v-else> / <span class="tr-infinity-ch">&infin;</span></template>
-                    </div>
-                    <div class="bo-meter" :class="meterClass(row)">
-                      <i v-if="row.totalGB > 0" :style="{ width: usedPercent(row) + '%' }"></i>
-                    </div>
+                    {{ template "component/clientTableUsageV3" . }}
                   </template>
 
                   <!-- Three different things wear this one field: a deadline, a
@@ -314,37 +269,7 @@
                        used to wrap this cell onto three lines and push every row
                        below it down. -->
                   <template slot="servingCol" slot-scope="text, row">
-                    <div class="bo-lg-serving">
-                      <!-- A tag rather than the dim text this used to be. The cell is
-                           otherwise a row of protocol tags, so grey words in the gap
-                           where they should be read as a rendering failure; an account
-                           on no inbound is a state someone chose, and it is the one
-                           row on the page that is serving nobody. The tooltip carries
-                           the consequence, since the tag only has room for the fact. -->
-                      <a-tooltip v-if="!row.memberships || !row.memberships.length">
-                        <template slot="title">{{ i18n "pages.clients.noInboundsHint" }}</template>
-                        <a-tag class="bo-proto bo-proto--none">
-                          {{ i18n "pages.clients.noInbounds" }}
-                        </a-tag>
-                      </a-tooltip>
-                      <a-tooltip v-for="m in shownMemberships(row)" :key="m.inboundId">
-                        <template slot="title">
-                          [[ m.remark || ('#' + m.inboundId) ]]
-                          <span v-if="!m.enable"> &middot; {{ i18n "disabled" }}</span>
-                        </template>
-                        <a-tag class="bo-proto" :class="'bo-proto--' + protocolFamily(m.protocol)">
-                          [[ ProtocolLabels[m.protocol] || m.protocol ]]<span class="bo-lg-port">:[[ m.port ]]</span>
-                        </a-tag>
-                      </a-tooltip>
-                      <a-tooltip v-if="hiddenMemberships(row).length">
-                        <template slot="title">
-                          <div v-for="m in hiddenMemberships(row)" :key="m.inboundId">
-                            [[ m.remark || ('#' + m.inboundId) ]] ([[ m.protocol ]]:[[ m.port ]])
-                          </div>
-                        </template>
-                        <a-tag class="bo-proto">+[[ hiddenMemberships(row).length ]]</a-tag>
-                      </a-tooltip>
-                    </div>
+                    {{ template "component/clientTableMembershipV3" . }}
                   </template>
 
                   <template slot="seenCol" slot-scope="text, row">
@@ -362,7 +287,8 @@
                        HOVER by default, which inside a table means a menu opening
                        every time the pointer crosses a row. -->
                   <template slot="rowCol" slot-scope="text, row">
-                    <div class="bo-client-ops"><a-button v-if="isServed(row)" type="primary" class="bo-client-quick" :icon="quickIcon(row)" :title="quickLabel(row)" :aria-label="quickLabel(row)" @click.stop="quickConfig(row)">[[ quickLabel(row) ]]</a-button><a-button  class="bo-client-op" icon="edit" title='{{ i18n "edit" }}' aria-label='{{ i18n "edit" }}' @click.stop="openEdit(row)"></a-button><a-button v-if="subSettings.enable && row.subId" class="bo-client-op" icon="link" title='{{ i18n "pages.settings.subSettings" }}' aria-label='{{ i18n "pages.settings.subSettings" }}' @click.stop="showAccountSub(row)"></a-button><a-button  class="bo-client-op" icon="info-circle" title='{{ i18n "pages.clients.accountInfo" }}' aria-label='{{ i18n "pages.clients.accountInfo" }}' @click.stop="showAccountInfo(row)"></a-button><a-button v-if="isServed(row)" class="bo-client-op" :icon="isAccountFrozen(row) ? 'play-circle' : 'pause-circle'" :title="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" :aria-label="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" @click.stop="rowAction('freeze', row)"></a-button><a-switch :checked="!!row.enable" aria-label='{{ i18n "pages.inbounds.enable" }}' @change="v => toggleEnable(row, v)"></a-switch>{{ template "component/clientsSecondaryActions" . }}</div>
+                    <div class="bo-table-enable"><a-switch :checked="!!row.enable" aria-label='{{ i18n "pages.inbounds.enable" }}' @change="v => toggleEnable(row,v)"></a-switch></div>
+                    {{ template "component/clientAccountActionsV2" . }}
                   </template>
                   <!-- One block per inbound serving the account. Each carries only
                        what actually differs between them: the protocol, the
@@ -372,9 +298,6 @@
                        here for every membership.
                        The v-for alias is called `record` because clientActionIcons
                        reads `record` as the inbound its client belongs to. -->
-                  <template slot="expandedRowRender" slot-scope="row">
-                    {{ template "component/clientsMembershipList" . }}
-                  </template>
                 </a-table>
                 <section v-else class="bo-client-cards" aria-label='{{ i18n "pages.clients.title" }}'>
 <div class="bo-client-card-controls"><a-checkbox :checked="clients.length > 0 && selectedEmails.length === clients.length" :indeterminate="selectedEmails.length > 0 && selectedEmails.length < clients.length" @change="e => onSelectChange(e.target.checked ? clients.map(r => r.email) : [])">{{ i18n "pages.clients.selectAll" }}</a-checkbox><span>[[ pagination.total ]]</span></div>
@@ -383,57 +306,17 @@
 <article v-for="row in clients" :key="row.email" class="bo-client-card" :class="{ 'is-selected': selectedEmails.includes(row.email) }">
   <div class="bo-client-card-head">
     <a-checkbox :checked="selectedEmails.includes(row.email)" :aria-label="row.email" @change="e => selectCard(row,e.target.checked)"></a-checkbox>
-    <button type="button" class="bo-client-name-link" @click="showAccountInfo(row)">[[ row.email ]]</button>
+    <button type="button" class="bo-client-name-link" :title="row.email" @click="showAccountInfo(row)">[[ row.email ]]</button>
     <a-switch :checked="!!row.enable" aria-label='{{ i18n "pages.inbounds.enable" }}' @change="v => toggleEnable(row, v)"></a-switch>
   </div>
   <div class="bo-client-card-meta">
     <span class="bo-card-connection"><span class="bo-lamp" :class="cardConnectionClass(row)" aria-hidden="true"></span>[[ stateLabel(row) ]]<template v-if="!isClientOnline(row.email)"> · [[ lastSeen(row) ]]</template></span>
     <span :class="expiryView(row).toneClass" :title="expiryView(row).abs">[[ expiryView(row).rel ]]</span>
   </div>
-  <div class="bo-card-traffic">
-    <div class="bo-card-traffic-top">
-      <div class="bo-card-traffic-value"><b>[[ sizeFormat(row.up + row.down) ]]</b><span> / [[ row.totalGB > 0 ? sizeFormat(row.totalGB) : '∞' ]]</span></div>
-      <a-button v-if="isServed(row)" class="bo-card-reset" icon="retweet" size="small" title='{{ i18n "pages.inbounds.resetTraffic" }}' aria-label='{{ i18n "pages.inbounds.resetTraffic" }}' @click.stop="rowAction('reset',row)"></a-button>
-    </div>
-    <div class="bo-card-traffic-bar" :class="meterClass(row)" role="img" :aria-label="row.totalGB > 0 ? usedPercent(row) + '%' : 'Download / upload'">
-      <i class="bo-card-down" :style="{width: trafficPart(row,'down') + '%'}"></i><i class="bo-card-up" :style="{width: trafficPart(row,'up') + '%'}"></i>
-    </div>
-    <div class="bo-card-traffic-legend"><span>↓ [[ sizeFormat(row.down) ]]</span><span>↑ [[ sizeFormat(row.up) ]]</span><b v-if="row.totalGB > 0">[[ usedPercent(row) ]]%</b></div>
-  </div>
-  <div v-if="row.effectiveSpeedDownBps > 0 || row.effectiveSpeedUpBps > 0 || row.speedLimitPendingAfter > 0" class="bo-card-speed" :class="{ 'is-limited': row.effectiveSpeedDownBps > 0 || row.effectiveSpeedUpBps > 0 }">
-    <div v-if="row.effectiveSpeedDownBps > 0 || row.effectiveSpeedUpBps > 0"><a-icon type="dashboard"></a-icon><span>Speed limit</span><b>↓ [[ cardRate(row.effectiveSpeedDownBps) ]] · ↑ [[ cardRate(row.effectiveSpeedUpBps) ]]</b></div>
-    <div v-if="row.speedLimitPendingAfter > 0"><a-icon type="clock-circle"></a-icon><span>Limit after</span><b>[[ sizeFormat(row.speedLimitPendingAfter) ]]</b></div>
-  </div>
-  <div v-if="!isServed(row)" class="bo-card-no-inbound">{{ i18n "pages.clients.noInbounds" }}</div>
-  <section v-for="record in accountInbounds(row)" :key="record.id" class="bo-card-membership">
-    <template v-for="client in accountClientIn(row,record)">
-      <div class="bo-card-membership-head" :key="'head-' + record.id">
-        <span class="bo-mb-lamp" :class="membershipLampClass(record,client.email)" :title="membershipOnlineText(record,client.email)"></span>
-        <span class="bo-card-protocol">[[ ProtocolLabels[record.protocol] || record.protocol ]]</span>
-        <span class="bo-card-inbound-name" :title="record.remark">[[ record.remark || ('#' + record.id) ]] :[[ record.port ]]</span>
-        <span v-if="row.memberships.length > 1" class="bo-card-membership-usage" :title="isSharedStats(record,client.email) ? '{{ i18n "pages.clients.sharedUsageHint" }}' : ''">[[ sizeFormat(getInboundSumStats(record,client.email)) ]]<template v-if="isSharedStats(record,client.email)"> · {{ i18n "pages.clients.sharedUsage" }}</template></span>
-        <a-switch size="small" :checked="!!client.enable" :aria-label="record.remark + ' {{ i18n "pages.inbounds.enable" }}'" @change="v => switchEnableClient(record.id,client,v)"></a-switch>
-      </div>
-      <div v-if="membershipCredentials(record,client).length" class="bo-card-credentials" :key="'cred-' + record.id">
-        <button type="button" v-for="cred in membershipCredentials(record,client)" :key="cred.key" class="bo-card-credential" :title="cred.label + ' · {{ i18n "copy" }}'" :aria-label="cred.label + ' · {{ i18n "copy" }}'" @click.stop="copyText(cred.value)">
-          <span>[[ cred.short ]]</span><b>[[ cred.key === 'pass' ? '••••••' : cred.value ]]</b><a-icon type="copy"></a-icon>
-        </button>
-      </div>
-      <div class="bo-card-membership-actions" :key="'actions-' + record.id">
-        <openvpn-download v-if="record.isOpenvpn" :record="record" :email="client.email" :udp-enabled="cardUDPEnabled(row,record)" :card="true"></openvpn-download>
-        <div class="bo-client-actions">{{ template "component/clientProtocolActions" }}{{ template "component/clientCardMembershipMaintenance" }}</div>
-      </div>
-    </template>
-    <div v-if="!accountClientIn(row,record).length" class="bo-card-no-inbound">[[ record.remark ]] :[[ record.port ]] · {{ i18n "pages.clients.accountInfo" }}</div>
-  </section>
-  <div v-for="m in missingCardMemberships(row)" :key="'missing-' + m.inboundId" class="bo-card-no-inbound">[[ ProtocolLabels[m.protocol] || m.protocol ]] · [[ m.remark ]] :[[ m.port ]]</div>
-  <div class="bo-client-card-actions">
-    <a-button class="bo-client-op" icon="edit" title='{{ i18n "edit" }}' aria-label='{{ i18n "edit" }}' @click.stop="openEdit(row)"></a-button>
-    <a-button v-if="subSettings.enable && row.subId" class="bo-client-op" icon="link" title='{{ i18n "pages.settings.subSettings" }}' aria-label='{{ i18n "pages.settings.subSettings" }}' @click.stop="showAccountSub(row)"></a-button>
-    <a-button class="bo-client-op" icon="info-circle" title='{{ i18n "pages.clients.accountInfo" }}' aria-label='{{ i18n "pages.clients.accountInfo" }}' @click.stop="showAccountInfo(row)"></a-button>
-    <a-button v-if="isServed(row)" class="bo-client-op" :icon="isAccountFrozen(row) ? 'play-circle' : 'pause-circle'" :title="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" :aria-label="isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}'" @click.stop="rowAction('freeze',row)"></a-button>
-    <a-button class="bo-client-op bo-card-delete" icon="delete" title='{{ i18n "delete" }}' aria-label='{{ i18n "delete" }}' @click.stop="rowAction('delete',row)"></a-button>
-  </div>
+<div class="bo-origin-meta"><span class="bo-origin-bot" :class="{'known': !!row.originBot}"><a-icon type="robot"></a-icon> [[ row.originBot ? '@'+row.originBot : 'Unknown' ]]</span><span class="bo-origin-note" :title="row.comment || ''">[[ row.comment || '—' ]]</span></div>
+{{ template "component/clientUsageV2" . }}
+{{ template "component/clientMembershipV2" . }}
+{{ template "component/clientAccountActionsV2" . }}
 </article></div>
 <div class="bo-client-card-controls"><a-pagination simple :current="pagination.current" :page-size="pagination.pageSize" :total="pagination.total" @change="(page,size) => onTableChange({current:page,pageSize:size})"></a-pagination><a-select :value="pagination.pageSize" aria-label="Page size" @change="size => onTableChange({current:1,pageSize:size})"><a-select-option v-for="size in [20,50,100,200]" :key="size" :value="size">[[ size ]] / page</a-select-option></a-select></div>
 </section>
@@ -501,10 +384,13 @@
       inbounds: [],
       assignable: [],
       search: '',
+      originFilter: '',
+      originOptions: [],
       searchTimer: null,
       selectedEmails: [],
       expandedRowKeys: [],
       clientsWidth: window.innerWidth - 180,
+      clientView: localStorage.getItem("clientsView") || "auto",
       refreshing: false,
       // Comfortable or compact rows. Remembered, because an operator running a
       // fleet of several hundred sets this once and means it.
@@ -563,7 +449,7 @@
       ],
     },
     computed: {
-      narrowClients() { return this.clientsWidth < 1180; },
+      narrowClients() { return this.clientsWidth < 1180 || this.clientView === "cards" || (this.clientView !== "table" && this.clientsWidth < 1320); },
       // Fixed widths on everything except Serving, which is the one column whose
       // content genuinely varies and so is the one that should absorb the slack.
       // The four fixed ones are deliberately tight: three protocol chips need
@@ -580,20 +466,21 @@
           title, key, scopedSlots: { customRender: slot },
         }, extra || {});
         return [
-          col('email', '{{ i18n "pages.clients.email" }}', 'accountCol', { width: 225 }),
-          col('used', '{{ i18n "pages.clients.quota" }}', 'dataCol', { width: 145 }),
-          col('expiry', '{{ i18n "pages.clients.expiry" }}', 'expiresCol', { width: 130 }),
+          col('email', '{{ i18n "pages.clients.email" }}', 'accountCol', { width: 238 }),
+          col('used', '{{ i18n "pages.clients.quota" }}', 'dataCol', { width: 210 }),
+          col('expiry', '{{ i18n "pages.clients.expiry" }}', 'expiresCol', { width: 142 }),
           col('inbounds', '{{ i18n "pages.clients.inbounds" }}', 'servingCol'),
-          col('lastOnline', '{{ i18n "lastOnline" }}', 'seenCol', { width: 100 }),
+          col('lastOnline', '{{ i18n "lastOnline" }}', 'seenCol', { width: 94 }),
           // 104 fitted a switch and a menu button. The Account Info button made three
           // controls, which overflowed the cell and gave the whole table a horizontal
           // scrollbar. Measured, not guessed: switch 28 + gap 6 + button 24 + gap 6 +
           // button 24 = 88, plus the cell's own padding.
-          { title: '', key: 'actions', scopedSlots: { customRender: 'rowCol' }, width: 330, align: 'right' },
+          { title: '', key: 'actions', scopedSlots: { customRender: 'rowCol' }, width: 185, align: 'right' },
         ];
       },
     },
     methods: {
+      setClientView(v) { this.clientView=v; localStorage.setItem("clientsView",v); },
       measureClients() {
         const content = this.$el.querySelector('.bo-content');
         if (content) this.clientsWidth = content.clientWidth - 36;
@@ -915,10 +802,12 @@
       async loadClients() {
         const q = `?page=${this.pagination.current}&size=${this.pagination.pageSize}`
           + `&search=${encodeURIComponent(this.search || '')}`
-          + `&sort=${encodeURIComponent(this.sortKey)}`;
+          + `&sort=${encodeURIComponent(this.sortKey)}&originBot=${encodeURIComponent(this.originFilter)}`;
         const msg = await HttpUtil.get('/panel/api/clients/list' + q);
         if (!msg || !msg.success) return;
         this.clients = (msg.obj && msg.obj.rows) || [];
+        this.originOptions = (msg.obj && msg.obj.origins) || [];
+        this.originFilter = (msg.obj && msg.obj.originFilter) || '';
         this.pagination.total = (msg.obj && msg.obj.total) || 0;
         // Taken from the ANSWER, not from what was asked. The server falls back to
         // newest for an ordering it does not know, and a stale key left in this
@@ -1101,6 +990,7 @@
       // Back to page 1, always. Page 3 of a list ordered by newest has nothing to do
       // with page 3 of the same list ordered by disabled, so keeping the page number
       // across a change lands the operator somewhere arbitrary.
+      pickOrigin(value) { this.originFilter=value; this.pagination.current=1; this.loadClients(); },
       pickSort(key) {
         if (key === this.sortKey) return;
         this.sortKey = key;

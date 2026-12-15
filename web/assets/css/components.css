@@ -1,40 +1,8 @@
-/*
- * components.css - the redesign component layer, ported from redesign/bento.html
- * with the VPN Services treatment from redesign/aurora.html.
- *
- * Load order: tokens.css -> custom.css -> components.css.
- * Everything here is `bo-` prefixed and consumes only the semantic tokens from
- * tokens.css, never a raw colour and never a legacy --dark-color-* name.
- *
- * Deliberate divergences from the mockups, all reasoned in redesign-plan.md:
- *
- *   - Theme selectors are body.dark, not :root[data-theme="dark"]. The mockups
- *     stamp data-theme on <html>; the panel puts the theme class on <body>
- *     (aThemeSwitch.html:50) and reserves html[data-theme] for ultra-dark.
- *   - The rail is 96px, not 84px. Menu labels do not fit at 84px in every
- *     locale: "Администраторы", "Настройки Xray", "Panel Settings" and
- *     "پیکربندی ایکس‌ری" all overrun. Labels wrap to two lines here.
- *   - Physical direction properties are logical throughout, for fa_IR/ar_EG.
- *     Charts and numeric strings are explicitly pinned LTR: a mirrored time
- *     axis is wrong, and bidi reordering mangles IPs and version numbers.
- *   - Durations come from --dur-fast/--dur-med so the anti-flicker guard
- *     (html[data-theme-animations='off']) and prefers-reduced-motion both
- *     apply without per-rule overrides.
- *   - No global reset. antd.min.css already sets box-sizing:border-box
- *     globally; re-declaring it would only risk fighting ant.
- */
 
-/* ================================================================== *
- * base
- * ================================================================== */
 
-/*
- * custom.css:164-171 pins html and body to height:100vh with overflow:hidden,
- * so the document itself never scrolls. Before the redesign the scroll
- * container was ant's .ant-layout-content. It is now .bo-main. Getting this
- * wrong does not produce a scrollbar in the wrong place, it silently CLIPS
- * every page longer than the viewport.
- */
+
+
+
 .bo-shell {
   display:flex;
   height:100vh;
@@ -58,8 +26,7 @@
   border-radius:6px;
 }
 
-/* Numerals, IPs, versions: pin LTR so bidi cannot reorder them, and keep the
-   figures tabular so columns of numbers line up. */
+
 .bo-shell .num {
   font-variant-numeric:tabular-nums;
   font-feature-settings:'tnum';
@@ -67,9 +34,7 @@
   unicode-bidi:isolate;
 }
 
-/* ================================================================== *
- * icons and dots
- * ================================================================== */
+
 
 .bo-icon {
   width:18px; height:18px; flex-shrink:0;
@@ -86,18 +51,12 @@
 .bo-dot--warn { background:var(--warn); }
 .bo-dot--error { background:var(--error); }
 
-/* Secondary text sitting beside primary text: a port after a remark, a traffic
-   figure under an email. Used across the Clients page and the client forms to
-   mean "here if you want it, not what you are reading". */
+
 .bo-dim { color:var(--text-3); font-size:12px; }
 
-/* ================================================================== *
- * shell: rail nav
- * ================================================================== */
 
-/* height:100% of the fixed-height .bo-shell, not 100vh + sticky as in the
-   mockup: the shell is the scroll boundary here, so the rail is simply a
-   full-height flex child that scrolls its own overflow. */
+
+
 .bo-rail {
   flex:0 0 124px; width:124px;
   height:100%;
@@ -116,10 +75,7 @@
   font-size:var(--fs-sm); font-weight:var(--fw-bold);
   color:var(--text); letter-spacing:.01em;
 }
-/* logo.png is 1456x368, a 3.96:1 wordmark. Sizing it by HEIGHT overflows the
-   rail (40px tall needs 158px of width against a 124px rail), and max-width
-   then squashed it horizontally because the height stayed fixed. Size by
-   width and let the height follow, so it can never distort. */
+
 .bo-rail-brand img { display:block; width:100%; max-width:88px; height:auto; }
 
 .bo-rail-nav {
@@ -128,7 +84,7 @@
   flex:1 1 auto;
 }
 
-/* Theme switch and collapse control, pinned to the bottom of the rail. */
+
 .bo-rail-foot {
   display:flex; flex-direction:column; align-items:center; gap:10px;
   width:100%; margin-top:auto;
@@ -146,12 +102,10 @@
 .bo-rail-collapse:hover {
   background:var(--accent-weak); color:var(--accent); border-color:var(--accent);
 }
-/* The chevron points inward/outward, so it must mirror in RTL. */
+
 [dir="rtl"] .bo-rail-collapse { transform:scaleX(-1); }
 
-/* User-toggled collapse, persisted in localStorage. Distinct from the
-   automatic narrow-screen collapse in the media query at the foot of
-   this file. */
+
 .bo-rail--collapsed { flex-basis:76px; width:76px; }
 .bo-rail--collapsed .bo-rail-item { width:64px; }
 .bo-rail--collapsed .bo-rail-item span,
@@ -165,24 +119,21 @@
   color:var(--text-3); cursor:pointer; text-decoration:none;
   transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-/* Two lines, because one is not enough for ru/fa/ar menu labels. */
+
 .bo-rail-item span {
   font-size:12px; font-weight:var(--fw-semibold); letter-spacing:.01em;
   text-align:center; line-height:1.25;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
   overflow:hidden; overflow-wrap:anywhere;
 }
-/* The nav glyphs are ant <a-icon>, which renders at ~14px by default and looked
-   undersized next to the 12px labels. */
+
 .bo-rail-item .anticon { font-size:21px; line-height:1; }
 .bo-rail-item:hover { color:var(--text-2); background:var(--surface-2); }
 .bo-rail-item.is-active { background:var(--accent-weak); color:var(--accent); }
 
-/* ================================================================== *
- * shell: topbar and content
- * ================================================================== */
 
-/* The page scroll container. See the note on .bo-shell. */
+
+
 .bo-main {
   flex:1 1 auto; min-width:0;
   display:flex; flex-direction:column;
@@ -226,12 +177,12 @@
 .bo-theme-toggle:hover {
   background:var(--accent-weak); border-color:var(--accent); color:var(--accent);
 }
-/* Sun in light, moon in dark. The panel themes on body, not html. */
+
 .bo-theme-toggle .bo-i-moon { display:none; }
 body.dark .bo-theme-toggle .bo-i-sun { display:none; }
 body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 
-/* Popover body for the rail theme control. */
+
 .bo-theme-menu { display:flex; flex-direction:column; gap:var(--sp-2); min-width:150px; }
 .bo-theme-row {
   display:flex; align-items:center; justify-content:space-between;
@@ -250,7 +201,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   margin-bottom:var(--sp-5); text-wrap:balance;
 }
 
-/* Section heading inside a page body, between tiles. */
+
 .bo-section-head {
   display:flex; align-items:baseline; justify-content:space-between;
   gap:12px; margin-bottom:12px; flex-wrap:wrap;
@@ -258,9 +209,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-section-title { font-size:var(--fs-md); font-weight:var(--fw-semibold); color:var(--text); }
 .bo-section-meta { font-size:var(--fs-sm); color:var(--text-3); }
 
-/* ================================================================== *
- * bento grid
- * ================================================================== */
+
 
 .bo-bento {
   display:grid; grid-template-columns:1fr; gap:var(--gap-sm);
@@ -287,13 +236,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
       "xray xray xray xray users users users users vit vit vit vit"
       "manage manage manage manage vpnui vpnui vpnui vpnui vit vit vit vit"
       "svc svc svc svc svc svc svc svc svc svc svc svc";
-    /* Tiles STRETCH to fill their row (grid's default) rather than sizing to
-       content. align-items:start was tried and is worse: it removes the dead
-       space inside a card but dumps it between the cards instead, leaving
-       ragged holes under Identity, Clients and System Status. The three
-       columns carry near-equal total content (roughly 700 / 725 / 730px), so
-       stretching lands them flush. .bo-tile distributes its own content, see
-       the justify-content rule there. */
+    
   }
 }
 
@@ -306,9 +249,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-t-users { grid-area:users; }
 .bo-t-manage { grid-area:manage; }
 
-/* ================================================================== *
- * tile
- * ================================================================== */
+
 
 .bo-tile {
   background:var(--surface); border:1px solid var(--border);
@@ -320,20 +261,14 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
              border-color var(--dur-fast) var(--ease);
 }
 .bo-tile:hover { transform:translateY(-2px); border-color:var(--border-strong); }
-/* Content sits at the top of a stretched tile. space-between was tried and
-   looks worse: it strands the heading at the top and the body at the very
-   bottom with a hole in the middle.
-   For the tiles whose body is a grid of cells, that body grows to absorb the
-   slack instead, so the card is filled rather than padded. */
+
 .bo-tile > :last-child { margin-bottom:0; }
 .bo-t-users .bo-people,
 .bo-t-users .bo-person { flex:1 1 auto; }
 .bo-t-users .bo-person { justify-content:center; }
 .bo-t-xray .bo-btn-row,
 .bo-t-manage .bo-btn-row { margin-top:auto; }
-/* System Status spans three rows. Its own content is shorter, so the vitals
-   list takes the slack. Capped growth (space-around, not space-between) keeps
-   the four rows from being flung to the card edges. */
+
 .bo-t-vit .bo-vit-list { flex:1 1 auto; justify-content:space-around; }
 
 .bo-tile-head {
@@ -346,16 +281,12 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   display:flex; align-items:center; gap:7px;
 }
 .bo-tile-meta { font-size:var(--fs-xs); color:var(--text-3); white-space:nowrap; }
-/* Section heading inside a tile. Carries its own top spacing instead of a
-   divider: the block above already ends on a rule, and two lines in one gap
-   read as a duplicate. */
+
 .bo-tile-head--sub { margin-top:12px; }
 .bo-tile-caption { font-size:var(--fs-sm); color:var(--text-3); line-height:var(--lh-base); }
 .bo-divider { height:1px; background:var(--border); margin:9px 0; }
 
-/* ================================================================== *
- * identity tile
- * ================================================================== */
+
 
 .bo-t-ident { justify-content:flex-start; }
 .bo-ident-top { display:flex; align-items:center; gap:var(--gap-sm); }
@@ -365,7 +296,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-ident-kernel { font-size:var(--fs-sm); color:var(--text-3); margin-top:5px; }
 .bo-ident-chips { display:flex; flex-wrap:wrap; gap:var(--sp-2); margin-top:var(--sp-5); }
 
-/* Identity metadata pill. Distinct from .bo-svc-chip below. */
+
 .bo-chip {
   display:inline-flex; align-items:center; gap:7px;
   font-size:var(--fs-xs); font-weight:var(--fw-semibold);
@@ -376,9 +307,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-chip--ok { background:var(--ok-weak); color:var(--ok); }
 .bo-chip--ok .bo-dot { background:var(--ok); }
 
-/* ================================================================== *
- * throughput
- * ================================================================== */
+
 
 .bo-flow-cols { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
 @media (max-width:479px) { .bo-flow-cols { grid-template-columns:1fr; } }
@@ -390,9 +319,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 }
 .bo-flow-col--up .bo-flow-label .bo-icon { color:var(--accent); }
 .bo-flow-col--down .bo-flow-label .bo-icon { color:var(--info); }
-/* nowrap + a fixed line box: without these the figure re-wraps when the value
-   grows a digit ("38.07 KB" -> "382.40 KB"), which resized the whole card on
-   every 2-second poll. clamp() shrinks the type instead of wrapping. */
+
 .bo-flow-value {
   font-size:clamp(18px,1.7vw,24px); font-weight:var(--fw-bold);
   letter-spacing:-.01em; margin-top:6px;
@@ -402,12 +329,11 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-flow-col--down .bo-flow-value { color:var(--info); }
 .bo-unit { font-size:13px; font-weight:var(--fw-semibold); color:var(--text-3); margin-inline-start:3px; white-space:nowrap; }
 
-/* Time flows left-to-right in every locale. Never mirror a chart. */
+
 .bo-flow-chart { width:100%; height:96px; flex:0 0 96px; margin-top:10px; direction:ltr; }
 .bo-flow-chart svg { display:block; width:100%; height:100%; overflow:visible; }
 
-/* One total centred beneath each chart. The column template mirrors
-   .bo-flow-cols exactly so each figure lines up under its own graph. */
+
 .bo-flow-footer { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
 @media (max-width:479px) { .bo-flow-footer { grid-template-columns:1fr; } }
 .bo-mini-stat { align-items:center; text-align:center; }
@@ -419,9 +345,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 }
 .bo-mini-stat-value { font-size:18px; font-weight:var(--fw-bold); color:var(--text); }
 
-/* ================================================================== *
- * vitals
- * ================================================================== */
+
 
 .bo-vit-list { display:flex; flex-direction:column; gap:var(--gap-sm); }
 @media (max-width:1179px) {
@@ -435,8 +359,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-ring-wrap { position:relative; width:44px; height:44px; flex:0 0 auto; }
 .bo-ring-wrap svg { width:100%; height:100%; transform:rotate(-90deg); }
 .bo-ring-track { fill:none; stroke:var(--border); stroke-width:4; }
-/* The circumference below is 2*pi*r for r=16. Any JS that animates
-   stroke-dashoffset MUST derive it from the same radius, not re-hardcode it. */
+
 .bo-ring-progress {
   fill:none; stroke:var(--accent); stroke-width:4; stroke-linecap:round;
   stroke-dasharray:100.53; stroke-dashoffset:100.53;
@@ -467,24 +390,10 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   width:36px; flex:0 0 36px; text-align:end;
 }
 
-/* ================================================================== *
- * VPN services
- *
- * aurora's detached-chip treatment (redesign/aurora.html:423-440) on bento's
- * single-attribute state mechanism. aurora encoded state twice, as parallel
- * modifier classes on both the dot and the label; one data-state attribute is
- * what you actually want to bind from Vue.
- *
- * These are buttons, not divs: the mockups' chips are inert, but a status chip
- * here navigates to that service on the Core Settings page.
- * ================================================================== */
 
-/* 208px, not 178px: at the narrower track "OpenConnect", "AmneziaWG",
-   "WireGuard (C)" and "MTProto Proxy" all ellipsised to nonsense
-   ("OpenConn...", "Amn..."). The state label is pushed to its own line so the
-   name gets the full width. */
-/* Full-width band with the state label restored. 190px keeps the longest
-   names ("OpenConnect (cisco)", "MTProto Proxy") off the ellipsis. */
+
+
+
 .bo-svc-grid {
   display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr));
   gap:8px; align-content:start;
@@ -506,8 +415,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 }
 
 .bo-svc-led { width:9px; height:9px; border-radius:50%; flex:0 0 auto; background:var(--off); }
-/* Wraps rather than ellipsising: a truncated protocol name is useless, and
-   these names are the whole point of the tile. */
+
 .bo-svc-name {
   font-size:13.5px; font-weight:var(--fw-semibold); color:var(--text);
   flex:1; min-width:0; overflow-wrap:anywhere; line-height:1.3;
@@ -526,15 +434,12 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-svc-chip[data-state="stopped"] .bo-svc-state { color:var(--warn); }
 .bo-svc-chip[data-state="error"] .bo-svc-led { background:var(--error); box-shadow:0 0 0 3px var(--error-weak); }
 .bo-svc-chip[data-state="error"] .bo-svc-state { color:var(--error); }
-/* Not installed: present in the list but never started, so it reads as absent
-   rather than as a fault. */
+
 .bo-svc-chip[data-state="off"] { opacity:.6; }
 .bo-svc-chip[data-state="off"] .bo-svc-led { background:var(--off); box-shadow:0 0 0 3px var(--off-weak); }
 .bo-svc-chip[data-state="off"] .bo-svc-state { color:var(--off); }
 
-/* ================================================================== *
- * status pills, key-value rows, buttons
- * ================================================================== */
+
 
 .bo-status-pill {
   display:inline-flex; align-items:center; gap:6px;
@@ -552,9 +457,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-kv-value { font-size:var(--fs-base); font-weight:var(--fw-bold); color:var(--text); }
 
 .bo-btn-row { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
-/* Compact action rows: four small buttons on ONE line, so a card is not made
-   tall by a wrapped second row. Used by the merged Manage actions inside the
-   identity card and by Xray. */
+
 .bo-btn-row--compact,
 .bo-t-xray .bo-btn-row { gap:6px; flex-wrap:nowrap; }
 .bo-btn-row--compact .bo-icon-btn,
@@ -586,7 +489,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 }
 .bo-icon-btn--accent:hover { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
 
-/* Info affordance sitting inline with a value. */
+
 .bo-kv-with-action { display:inline-flex; align-items:center; gap:7px; }
 .bo-inline-btn {
   border:none; background:transparent; color:var(--text-3); cursor:pointer;
@@ -603,13 +506,11 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   border:1px solid transparent; font-family:inherit;
   transition:filter var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
-/* --accent-strong, not --accent: white on the brand green is 4.46:1 and misses
-   WCAG AA. The two greens are visually near-identical. */
+
 .bo-btn--primary { background:var(--accent-strong); color:var(--on-accent); align-self:flex-start; }
 .bo-btn--icon { display:inline-flex; align-items:center; gap:7px; }
 .bo-btn--primary:hover { filter:brightness(1.06); transform:translateY(-1px); }
-/* Secondary action sharing a row with a primary one: outlined, so the primary
-   keeps the only filled surface and the hierarchy survives both themes. */
+
 .bo-btn--ghost {
   background:transparent; color:var(--text-2);
   border:1px solid var(--border); align-self:flex-start;
@@ -623,12 +524,10 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-status-line--ok { color:var(--ok); }
 .bo-status-line--warn { color:var(--warn); }
 
-/* The download-cancel button sits inline with the progress readout, so it is
-   sized down to match that 12.5px line rather than the card's action row. */
+
 .bo-update-cancel { padding:3px 9px; font-size:12px; gap:5px; }
 
-/* Release-notes dialog (panel self-update). The notes pane scrolls on its own
-   so a long changelog never pushes the dialog's own buttons off screen. */
+
 .bo-relnotes-head {
   display:flex; align-items:center; gap:var(--sp-2); flex-wrap:wrap;
   padding-bottom:var(--sp-3); border-bottom:1px solid var(--border);
@@ -671,11 +570,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 }
 .bo-relnotes-foot .bo-icon { flex:none; }
 
-/* Post-update notice: where the pre-update database was snapshotted. A block and
-   not a -foot row because the value is a filesystem path, which is long and has no
-   spaces to break at, so it gets its own line and is allowed to wrap anywhere
-   rather than widening the dialog. Selectable: the operator's next move is to copy
-   it into an scp. */
+
 .bo-update-backup {
   margin:var(--sp-3) 0 0; padding:8px 10px;
   border:1px solid var(--border); border-radius:var(--radius-sm);
@@ -686,9 +581,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   color:var(--text); overflow-wrap:anywhere; user-select:all;
 }
 
-/* Backup filename picker. The preview is the dialog's answer, so it reads as a
-   result panel under the ticks rather than as another form row, and it carries the
-   monospace face because it is a filename. */
+
 .bo-backup-name-desc { margin:0 0 var(--sp-3); font-size:13px; color:var(--text-3); }
 .bo-backup-name-preview {
   margin-top:var(--sp-2); padding:8px 10px;
@@ -702,12 +595,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   color:var(--text); overflow-wrap:anywhere; user-select:all;
 }
 
-/* Donate dialog (STARGATE-UI tile). Each row is chain / address / copy. The address
-   is the payload, so it gets the monospace face and the room: the chain label
-   is fixed-width and the button is intrinsic, leaving the middle column to
-   absorb whatever is left. Addresses are long and unbreakable, hence the
-   explicit wrap rather than an ellipsis — a truncated address invites copying
-   half of one by hand. */
+
 .bo-donate-intro { margin:0 0 var(--sp-3); font-size:13px; color:var(--text-3); }
 .bo-donate-list { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; }
 .bo-donate-row {
@@ -727,11 +615,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-donate-copy { flex:none; }
 .bo-icon-btn--ok { color:var(--ok); border-color:var(--ok); }
 
-/* Under ~560px the three columns cannot all hold their minimum, so the row
-   becomes two lines: chain and button on the first, the address spanning the
-   second. Every cell is placed explicitly — grid auto-placement only moves
-   forward, so once the full-width address claims row 2 the button would land
-   on a row 3 of its own instead of back beside the chain. */
+
 @media (max-width:560px) {
   .bo-donate-row { grid-template-columns:minmax(0,1fr) auto; row-gap:6px; }
   .bo-donate-chain { grid-column:1; grid-row:1; }
@@ -739,27 +623,20 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   .bo-donate-addr { grid-column:1 / -1; grid-row:2; }
 }
 
-/* ================================================================== *
- * stat grids
- *
- * The hairline trick: 1px gap over a --border background, with opaque cells,
- * gives dividers without per-cell border arithmetic.
- * ================================================================== */
+
 
 .bo-stat-grid {
   display:grid; grid-template-columns:repeat(2,1fr); gap:1px;
   background:var(--border); border:1px solid var(--border);
   border-radius:var(--radius-lg); overflow:hidden;
 }
-/* User status tile: total / online / depleted. Three equal cells on the same
-   hairline-grid trick as .bo-stat-grid. */
+
 .bo-users-grid { grid-template-columns:repeat(3,1fr); }
 @media (max-width:520px) { .bo-users-grid { grid-template-columns:1fr; } }
 .bo-users-value--online { color:var(--ok); }
 .bo-users-value--depleted { color:var(--error); }
 
-/* Editable server name. Always visible: a hover-only affordance is
-   undiscoverable, and this is the one control on the tile. */
+
 .bo-ident-nameline { display:flex; align-items:center; gap:8px; min-width:0; }
 .bo-ident-edit {
   border:1px solid var(--border); background:var(--surface-2); color:var(--text-3);
@@ -771,14 +648,8 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-ident-edit:hover { color:var(--accent); border-color:var(--accent); background:var(--accent-weak); }
 .bo-ident-sub { font-size:var(--fs-base); color:var(--text-3); margin-top:4px; }
 
-/* Labelled spec rows: tinted icon, key, value. One fact per line. */
-/* Splitting Uptime into Panel + Server took this list from seven rows to eight.
-   The tile must keep its footprint (it shares a bento row with Overall Speed and
-   System Status, and growing it grows the whole row), so the extra row is paid
-   for out of row padding and the list's top margin rather than out of the grid.
-   Measured: at 1px the eight rows land inside the height the seven used, so the
-   bento row height stays set by Overall Speed exactly as before. The 1px rules
-   between rows still separate them; the padding was slack, not structure. */
+
+
 .bo-spec { display:flex; flex-direction:column; gap:0; margin:15px 0 0; }
 .bo-spec-row {
   display:grid; grid-template-columns:22px minmax(70px,auto) 1fr;
@@ -796,19 +667,14 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 }
 .bo-spec-val.bo-ok { color:var(--ok); }
 .bo-spec-val.bo-warn { color:var(--warn); }
-/* Each row's icon gets its own tint so a row can be found by colour first.
-   These are the reserved status hues plus the accent, not new colours. */
+
 .bo-spec-ico--os { color:var(--accent); }
 .bo-spec-ico--kernel { color:var(--warn); }
 .bo-spec-ico--cpu { color:var(--info); }
 .bo-spec-ico--cores { color:var(--text-3); }
 .bo-spec-ico--ram { color:var(--text-3); }
 
-/* Resellers: one .bo-tile per account, laid out by auto-fill rather than by the
-   Overview's named grid areas. The Overview has a fixed cast of tiles it can
-   name; here the count is DATA, so the track list has to come from the content.
-   Everything inside a card is the Overview's own vocabulary (.bo-tile-head,
-   .bo-spec rows), so this section only owns the grid and the balance block. */
+
 .bo-cards { display:grid; grid-template-columns:1fr; gap:var(--gap-md); }
 @media (min-width:720px) {
   .bo-cards { grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); }
@@ -822,9 +688,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   color:var(--text); overflow-wrap:anywhere;
 }
 .bo-rs-sub { font-size:var(--fs-xs); color:var(--text-3); overflow-wrap:anywhere; }
-/* The balance is why this page exists, so it gets the size an operator reads
-   first. Tabular figures because these numbers sit in a column across cards and
-   ragged digits make them look misaligned even when they are not. */
+
 .bo-rs-bal {
   border:1px solid var(--border); border-radius:var(--radius-lg,10px);
   padding:10px 12px; background:var(--surface-2,transparent);
@@ -839,17 +703,12 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-spec-ico--virt { color:var(--info); }
 .bo-spec-ico--loc { color:var(--ok); }
 .bo-spec-val.bo-muted { color:var(--text-3); font-weight:var(--fw-medium,500); }
-/* bo-muted as a plain utility. It used to exist ONLY compounded with
-   .bo-spec-val above, so the two descriptions in the reseller-delete dialog -
-   the only places that use it bare - matched no rule at all and rendered in the
-   inherited colour, which is why that dialog looked untethered from the theme.
-   Weight stays on the compound rule; standalone use is colour only. */
+
 .bo-muted { color:var(--text-3); }
 .bo-spec-ico--health { color:var(--ok); }
 .bo-spec-ico--panel { color:var(--accent); }
 
-/* Clients: three people marks, no column rules. Colour carries the state -
-   accent for the total, ok for online, error for depleted. */
+
 .bo-people {
   display:grid; grid-template-columns:repeat(3,1fr);
   gap:var(--sp-3); text-align:center;
@@ -873,11 +732,10 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-person--depleted { color:var(--error); }
 .bo-person--depleted .bo-person-val { color:var(--error); }
 
-/* Interface picker sitting in the throughput tile head. */
+
 .bo-iface-pick { display:flex; align-items:center; gap:6px; }
 
-/* Wider bands, e.g. the inbounds totals row. Collapses to 2-up then 1-up so
-   the cells never crush their values. */
+
 .bo-stat-grid--5 { grid-template-columns:repeat(5,1fr); }
 @media (max-width:1100px) { .bo-stat-grid--5 { grid-template-columns:repeat(2,1fr); } }
 @media (max-width:560px) { .bo-stat-grid--5 { grid-template-columns:1fr; } }
@@ -889,8 +747,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 }
 .bo-stat-cell-value { font-size:15.5px; font-weight:var(--fw-bold); color:var(--text); }
 
-/* Same centred-pair shape as the throughput totals, so the two cards rhyme.
-   Figures are smaller than the throughput headline: these are secondary. */
+
 .bo-conn-body { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
 .bo-conn-stat { display:flex; flex-direction:column; align-items:center; gap:3px; }
 .bo-conn-label {
@@ -902,8 +759,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-conn-stat--tcp .bo-conn-label .bo-icon { color:var(--accent); }
 .bo-conn-stat--udp .bo-conn-label .bo-icon { color:var(--info); }
 .bo-conn-value { font-size:17px; font-weight:var(--fw-bold); color:var(--text); }
-/* Sits directly under the figures, not pushed to the foot of a stretched
-   tile, which left a visible void between them. */
+
 .bo-conn-ratio {
   display:flex; gap:2px; height:6px; border-radius:3px;
   overflow:hidden; background:var(--surface); margin-top:0;
@@ -912,9 +768,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-conn-ratio-seg--tcp { background:var(--accent); }
 .bo-conn-ratio-seg--udp { background:var(--info); }
 
-/* ================================================================== *
- * IP addresses
- * ================================================================== */
+
 
 .bo-ip-row { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:8px 0; }
 .bo-ip-row + .bo-ip-row { border-top:1px solid var(--border); }
@@ -924,7 +778,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   text-align:end; overflow-wrap:anywhere;
   direction:ltr; unicode-bidi:isolate;
 }
-/* bento lacked this; aurora had it. Long IPv6 crowds the label on narrow screens. */
+
 @media (max-width:479px) {
   .bo-ip-row { flex-direction:column; align-items:flex-start; gap:2px; }
   .bo-ip-value { text-align:start; }
@@ -936,9 +790,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   font-size:11.5px; color:var(--text-3); text-align:start;
 }
 
-/* ================================================================== *
- * narrow screens: rail collapses to icons only
- * ================================================================== */
+
 
 @media (max-width:560px) {
   .bo-rail { flex-basis:76px; width:76px; padding:16px 0; gap:20px; }
@@ -949,63 +801,33 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
   .bo-content { padding:20px 16px 40px; }
 }
 
-/* ================================================================== *
- * client action row
- *
- * The eight per-client actions (QR, edit, info, reset, freeze, delete, TXT,
- * PDF) were bare inline siblings in the table cell, so a narrow Menu column
- * wrapped them onto three ragged lines. One nowrap flex row keeps them on a
- * single line and lets the column size itself from their real width.
- * ================================================================== */
+
 
 .bo-client-actions {
   display:flex; flex-wrap:nowrap; align-items:center;
   gap:7px; white-space:nowrap;
 }
-/* The markup sets fontSize:22px inline on each icon, which at eight icons is
-   wider than any sane column. 18px keeps them comfortably tappable and fits
-   the 200px the column now reserves. !important is needed to beat the inline
-   style, not to win a specificity fight. */
+
 .bo-client-actions .anticon { font-size:18px !important; }
 .bo-client-actions svg { width:18px; height:18px; }
-/* The inline marginInlineStart on the QR icons existed to space them apart by
-   hand; the flex gap does that now, so neutralise it or the row is lopsided. */
+
 .bo-client-actions .anticon { margin-inline-start:0 !important; }
 .bo-client-actions .anticon,
 .bo-client-actions svg { flex:0 0 auto; }
 
-/* ================================================================== *
- * distro marks
- *
- * The Overview identity tile paints its distro logo as a CSS mask over
- * a solid --distro-ink, not as an <svg><use>. Two reasons: the browser
- * fetches only the one mark the machine needs (48 inlined symbols came
- * to 83KB), and the colour stays in CSS, where a theme can override it.
- *
- * Sources are web/assets/img/distro/<mark>.svg, generated from the
- * Simple Icons project (https://simpleicons.org, 16.27.0), which
- * publishes these marks under CC0 1.0. The path data is unmodified.
- * The brands themselves belong to their respective owners.
- *
- * Adding a distro means three things in step: the SVG file, a
- * .bo-distro--<mark> rule here, and a DISTRO_MARKS entry in index.html.
- * ================================================================== */
+
 
 .bo-distro {
   display:block;
   background-color:var(--distro-ink,var(--text-2));
-  /* -webkit- duplicates are for Safari before 15.4; the unprefixed
-     longhands must stay paired with them or one engine sees a half
-     configured mask and paints the full box. */
+  
   -webkit-mask-repeat:no-repeat;   mask-repeat:no-repeat;
   -webkit-mask-position:center;    mask-position:center;
   -webkit-mask-size:contain;       mask-size:contain;
-  /* No mask-mode: the source is an image, not an SVG <mask> element, so
-     the default match-source already resolves to alpha. The marks are
-     opaque on transparent, which is exactly what alpha wants. */
+  
 }
 
-/* Brand hex, verbatim from Simple Icons. */
+
 .bo-distro--ubuntu{--distro-ink:#E95420}
 .bo-distro--debian{--distro-ink:#A81D33}
 .bo-distro--fedora{--distro-ink:#51A2DA}
@@ -1055,27 +877,16 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-distro--netbsd{--distro-ink:#FF6600}
 .bo-distro--linux{--distro-ink:#FCC624}
 
-/* A logotype is exempt from WCAG contrast and these are not carrying
-   meaning on their own, so the bar is legibility, not AA: a mark is
-   only re-stepped when it drops under 2.2:1 on the surface it sits on,
-   and then only as far as 2.8:1. Hue and chroma are held, so the brand
-   still reads. 43 of 48 marks are exact in light, 35 in dark. */
 
-/* Too pale on white. Scoped to :not(.dark) rather than left unscoped:
-   these sit after the base block, so an unscoped rule would also hold
-   in dark mode, where the brand hex is legible and should win. Tux at
-   #FCC624 is 10.4:1 on the dark surface and only needs darkening on
-   white. .light is not relied on: aThemeSwitch replaces the whole body
-   class list, and light is the no-class default. */
+
+
 body:not(.dark) .bo-distro--elementary{--distro-ink:#4AA0E4}
 body:not(.dark) .bo-distro--parrot{--distro-ink:#0DAAB5}
 body:not(.dark) .bo-distro--omarchy{--distro-ink:#7AA743}
 body:not(.dark) .bo-distro--openbsd{--distro-ink:#B8970E}
 body:not(.dark) .bo-distro--linux{--distro-ink:#BE9515}
 
-/* Too dark on --surface. The four pure-black brands (AlmaLinux, MX,
-   Nobara, Slackware) invert to near-white instead of lifting to grey,
-   which is what those projects do with their own marks on dark. */
+
 body.dark .bo-distro--centos{--distro-ink:#545DB4}
 body.dark .bo-distro--almalinux{--distro-ink:#E9EDF3}
 body.dark .bo-distro--sles{--distro-ink:#476C65}
@@ -1090,45 +901,30 @@ body.dark .bo-distro--asahi{--distro-ink:#BD2F1D}
 body.dark .bo-distro--tails{--distro-ink:#7655A0}
 body.dark .bo-distro--photon{--distro-ink:#2C67A6}
 
-/* Outbound test: the exit address the probe observed, under the delay tag.
-   The IPs are `num` (LTR-pinned, tabular) so a v6 address cannot be bidi
-   reordered in fa/ar, and they wrap rather than widen the column. */
+
 .ob-exit {
   display:flex; align-items:flex-start; justify-content:center; gap:5px;
   margin-top:4px; line-height:1.35;
 }
 .ob-exit-flag { font-size:13px; flex:none; }
 .ob-exit-ips { display:flex; flex-direction:column; min-width:0; }
-/* Sized to match the delay tag above it (ant-tag's 12px), so the flag, the
-   "123ms" and the address all read as one block of result rather than the
-   address looking like a dimmed footnote. Blue is the reserved info hue. */
+
 .ob-exit-flag { font-size:12px; line-height:20px; flex:none; }
 .ob-exit-ip {
   font-size:12px; line-height:1.5; color:var(--info); font-weight:var(--fw-semibold);
   overflow-wrap:anywhere; word-break:break-all;
 }
 
-/* ============================================================
-   Log viewer. One appearance for the panel log, Xray and every
-   bundled daemon; see LogFormatter in assets/js/util/index.js.
-   ============================================================ */
+
 .log-line {
   font-family:var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size:12.5px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere;
-  /* Flex, so a wrapped line indents under its own message instead of restarting
-     in the badge column and reading like a new entry. A negative text-indent
-     did the same job but dragged the badge out past the scroll container's edge
-     and clipped it. */
+  
   display:flex; align-items:baseline; gap:7px;
 }
 .log-body { flex:1 1 auto; min-width:0; }
 .log-line:hover { background:var(--surface-2, rgba(127,127,127,.06)); }
-/* The source badge is NEUTRAL by design: thirteen cores is well past the number
-   hue can distinguish, the same reason protocol tags elsewhere carry no colour.
-   Identity comes from the text; colour is reserved for severity.
-   Deliberately BORDERLESS and unpadded vertically: a bordered, padded chip was
-   taller than the text it labelled, so every row inherited the chip's height and
-   the list gained a gap between lines that made it hard to scan. */
+
 .log-src {
   flex:0 0 62px; padding:0 4px; border-radius:3px;
   background:var(--surface-2, rgba(127,127,127,.10));
@@ -1138,7 +934,7 @@ body.dark .bo-distro--photon{--distro-ink:#2C67A6}
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 
-/* Core filter above the log pane. */
+
 .log-filter {
   display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px;
   margin:8px 0 0; padding:8px 10px;
@@ -1152,8 +948,7 @@ body.dark .bo-distro--photon{--distro-ink:#2C67A6}
 .log-filter .ant-checkbox-wrapper { margin-inline-start:0; font-size:12px; }
 .log-filter .ant-btn-link { padding:0 4px; height:auto; font-size:12px; }
 
-/* Live tail indicator. The dot pulses so an idle log that happens to produce
-   no new lines still reads as "following" rather than "stuck". */
+
 .log-live-dot {
   display:inline-block; width:7px; height:7px; border-radius:50%;
   margin-inline-end:6px; background:currentColor; vertical-align:middle;
@@ -1163,9 +958,7 @@ body.dark .bo-distro--photon{--distro-ink:#2C67A6}
   0%, 100% { opacity:1; transform:scale(1); }
   50%      { opacity:.35; transform:scale(.7); }
 }
-/* The panel disables animation globally while the theme is switching, and for
-   readers who ask for reduced motion; a blinking dot is exactly what that
-   preference is about. */
+
 @media (prefers-reduced-motion: reduce) {
   .log-live-dot { animation:none; }
 }
@@ -1179,10 +972,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .log-msg { color:var(--text); }
 .log-empty { color:var(--text-3); padding:6px 0; }
 
-/* Subscription block inside the per-protocol config modals (component/aSubBlock).
-   Same two-column shape as the config rows those modals already use: text on the
-   left, QR on the right, wrapping to one column when there is no room. The QR keeps
-   a white plate in both themes because that is what scanners need. */
+
 .cfg-sub-block {
   padding:14px 0;
   border-block-start:1px solid var(--border);
@@ -1197,32 +987,9 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   background:#fff; border-radius:var(--radius-sm); padding:6px;
 }
 
-/* ================================================================== *
- * client form (Clients page add / edit)
- *
- * A summary rail on the left - who the account is and what it has left -
- * with the section tabs beneath it, and one pane on the right. The rail
- * stays put while the operator moves between sections, so a credential
- * can be rotated without losing sight of whose it is.
- *
- * On ADD there is nothing stored to summarise, so the rail previews what
- * is being typed rather than sitting empty.
- * ================================================================== */
 
-/* Sized to its CONTENT, not to the tallest tab.
 
-   This was a fixed height set by whichever section was tallest, on the theory
-   that a modal which resizes between tabs makes the footer jump. In practice it
-   just made the window too big: Identity is the section every operator fills in
-   and the one that must never scroll, and pinning the height to Credentials left
-   ~90px of dead space under it on every add.
 
-   So: no fixed height. The modal is as tall as the section on screen, with a
-   floor so the short sections do not collapse into a letterbox, and a viewport
-   ceiling so a long one cannot push the footer (and the save button with it) off
-   a short screen. Identity comes in well under the ceiling at any realistic size,
-   which is what "never scrolls" means here; a section that does exceed it scrolls
-   inside the pane rather than growing the window. */
 .bo-cf {
   display:flex; align-items:stretch; margin:-24px;
   min-height:340px; max-height:calc(100vh - 210px);
@@ -1230,17 +997,10 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-cf-rail {
   flex:0 0 200px; border-inline-end:1px solid var(--border);
   background:var(--surface-2); display:flex; flex-direction:column;
-  /* Same reason as the pane below: without it the rail refuses to shrink under
-     its own content, and the sections that do not fit are pushed out of the
-     dialog and clipped by .ant-modal-body's overflow:hidden rather than being
-     scrolled to. On a 700px-tall window that lost the last two entries of a
-     nine-section inbound - reported as "some parts cannot be reached on a
-     smaller screen", and unreachable is exactly what they were. */
+  
   min-height:0;
 }
-/* min-height:0 is what lets the pane actually scroll: a flex item defaults to
-   min-height:auto, which refuses to shrink below its content and pushes the
-   overflow out of the modal instead of into a scrollbar. */
+
 .bo-cf-pane { flex:1 1 auto; min-width:0; min-height:0; padding:20px 22px; overflow-y:auto; }
 
 .bo-cf-summary { padding:16px; border-bottom:1px solid var(--border); }
@@ -1255,9 +1015,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 }
 .bo-cf-kv b { color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
 
-/* The section list scrolls, not the whole rail: the summary above it says WHOSE
-   dialog this is, and scrolling that away to reach the last section is how the
-   operator loses track of which inbound they are editing. */
+
 .bo-cf-tabs {
   padding:10px; display:flex; flex-direction:column; gap:2px;
   flex:1 1 auto; min-height:0; overflow-y:auto;
@@ -1283,32 +1041,25 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-cf-field > label .ant-tag { margin-inline-end:0; font-size:11px; line-height:17px; }
 .bo-cf-hint { font-size:11.5px; color:var(--text-3); margin-top:4px; }
 
-/* A setting that belongs to the field above it rather than beside it: mtproto's ad
-   tag under mtproto's secret. The rule and the indent are the whole of it, and they
-   are what say "part of that" instead of "next thing down" - as a sibling row it
-   read as a form-level setting, which is exactly what it is not. */
+
 .bo-cf-nest {
   margin-top:9px; padding-inline-start:12px;
   border-inline-start:2px solid var(--border-strong);
 }
-/* The switch row's own separator would cut the group it is heading. */
+
 .bo-cf-nest > .bo-cf-switch { padding:0 0 8px; border-bottom:0; }
-/* Loud enough to stop an operator, small enough to stay inside the group. An
-   a-alert here spans the pane and so reads as a warning about the whole form. */
+
 .bo-cf-warnnote {
   display:flex; gap:6px; margin-top:7px; padding:7px 9px; border-radius:6px;
   background:var(--warn-weak); color:var(--warn);
   font-size:11.5px; line-height:1.5;
 }
 .bo-cf-warnnote > .anticon { flex:0 0 auto; margin-top:2px; }
-/* Dimmed, not hidden: a field that vanishes as inbounds are ticked makes the
-   form shift under the operator mid-edit. */
+
 .bo-cf-unused { opacity:.5; }
 .bo-cf-mono input { font-family:var(--font-mono, ui-monospace, monospace); font-size:12.5px; }
 
-/* An input with a trailing icon button, matching the addonAfter that a-input
-   gets for free. a-input-number and a-date-picker have no addon slot, so the
-   pairing is built here rather than faked with absolute positioning. */
+
 .bo-cf-withicon { display:flex; align-items:stretch; }
 .bo-cf-withicon > *:first-child { flex:1 1 auto; min-width:0; }
 .bo-cf-withicon > *:first-child .ant-input-number,
@@ -1339,21 +1090,16 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-cf-ib.on { border-color:var(--accent); background:var(--accent-weak); }
 .bo-cf-ib .ant-checkbox-wrapper { width:100%; }
 
-/* The bulk form reuses the shell above, and adds three things to it.
 
-   A rail value that is a name rather than a figure (the target inbound) can be
-   arbitrarily long, so it is truncated instead of pushing its own label out of
-   the rail. */
 .bo-cf-ell { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
-/* The shape of the generated emails, under the count. Monospace so the eight
-   x's standing in for the random stem line up with the real thing. */
+
 .bo-cf-shape {
   font-family:var(--font-mono, ui-monospace, monospace);
   font-size:11px; word-break:break-all;
 }
 
-/* One row per account the batch would create. */
+
 .bo-cf-list { border:1px solid var(--border); border-radius:7px; overflow:hidden; }
 .bo-cf-row {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
@@ -1364,52 +1110,25 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-cf-row:last-child { border-bottom:0; }
 .bo-cf-row.clash { background:var(--error-weak); color:var(--error); }
 .bo-cf-row .ant-tag { margin-inline-end:0; flex:0 0 auto; }
-/* The minted half of a name, and the row counts beside it: present, but not
-   what the operator is here to read. */
+
 .bo-cf-stem { color:var(--text-3); }
 
-/* The rail stacks above the pane once there is no room beside it. */
-/* The rail dialogs on a narrow screen.
- *
- * Three things were wrong here at once, and all three read to an operator as
- * "part of this dialog cannot be reached".
- *
- * 1. The sections scrolled SIDEWAYS. Stacking the rail on top turned nine
- *    sections into a 1227px strip inside a 350px window, so two of them were on
- *    screen and the other seven were behind a horizontal scroll with nothing but
- *    a hairline scrollbar to suggest they existed. They wrap now: every section
- *    is visible at once, which is the whole job of a rail.
- *
- * 2. The pane stopped scrolling. `overflow-y:visible` let a 479px section spill
- *    out of a 438px pane, and .ant-modal-body (custom.css) is overflow-y:hidden,
- *    so the spill was CLIPPED rather than scrolled: on a 390x844 phone the last
- *    40px of every long section - the Port field among them - simply could not be
- *    got at. The pane keeps its own scrollbar here, exactly as on the desktop.
- *
- * 3. The dialog gave the pane almost nothing to work with, because the summary
- *    block above it is written for a 200px column and kept all four of its rows.
- *    On a phone it is trimmed to the name; the fields it recapped are in the form
- *    itself, a few taps away.
- */
+
+
 @media (max-width:640px) {
   .bo-cf {
     flex-direction:column; height:auto;
-    /* Taller than the desktop ceiling: with the rail stacked ON TOP of the pane
-       rather than beside it, the same allowance leaves the pane a letterbox. The
-       180px covers the modal's header, its footer and the 20px it is offset by,
-       with room to spare on the shortest phone. */
+    
     max-height:calc(100vh - 180px);
   }
   .bo-cf-rail {
     flex:0 0 auto; border-inline-end:0; border-bottom:1px solid var(--border);
   }
-  /* Trimmed to the title. Protocol, ports, account count and usage are all
-     visible in the form below, and on a 640px-tall phone those four rows cost
-     more than they tell. */
+  
   .bo-cf-summary { padding:12px 14px; }
   .bo-cf-summary .bo-cf-sub,
   .bo-cf-summary .bo-cf-kv { display:none; }
-  /* Wraps rather than scrolls. */
+  
   .bo-cf-tabs {
     flex-direction:row; flex-wrap:wrap; gap:4px; padding:8px;
     overflow:visible;
@@ -1417,63 +1136,34 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   .bo-cf-tab {
     width:auto; white-space:nowrap; font-size:12.5px; gap:6px; padding:7px 9px;
   }
-  /* The group headings are a desktop nicety and a wrap-breaker here: each one
-     would claim a whole row of its own. The sections stay in group order. */
+  
   .bo-if-grp { display:none; }
-  /* The field count goes with them: it is a comparison aid for a nine-item
-     column, and every character of a chip's width is wanted for its name. */
+  
   .bo-if-n { display:none; }
   .bo-cf-pane { padding:16px; }
 }
 
-/* .ant-modal-body drops to 20px of padding at this width (custom.css), so the
-   -24px bleed that makes the rail meet the dialog edge overshoots by 4px on each
-   side - enough for .ant-modal-body's overflow-x:auto to put a scrollbar across
-   the bottom of every rail dialog. */
+
 @media (max-width:768px) {
   .bo-cf { margin:-20px; }
 }
 
-/* ================================================================== *
- * inbound form (Inbounds page add / edit)
- *
- * The same rail as the client form above, and deliberately so: the two are
- * the panel's two "make a thing" dialogs and there is no reason for them to
- * be different controls. Everything structural is reused from .bo-cf-*;
- * what is added here is what an inbound has and an account does not.
- *
- * An account has four sections. An inbound has up to nine, because a VLESS
- * inbound can render 195 fields against SSH's 25, so the rail carries two
- * things the client rail has no need for:
- *
- *   a count, because "Final mask" and "Identity" look equally weighty in a
- *   list and one of them is 64 fields;
- *
- *   a dot, because an inbound can be unsaveable (a missing certificate, an
- *   xhttp combination the core refuses) and the old form expressed that as
- *   a greyed button with no reason attached.
- *
- * Sections are grouped under three fixed headings. The groups do not change
- * with the protocol even though their contents do, so "certificates are
- * under Security" stays true whether the operator is on OpenVPN or VLESS.
- * ================================================================== */
 
-/* Group heading. Reads as a label for what follows, not as a row you can click. */
+
+
 .bo-if-grp {
   font-size:10px; font-weight:700; letter-spacing:.09em; text-transform:uppercase;
   color:var(--text-3); margin:12px 0 4px; padding-inline-start:11px;
 }
 .bo-if-grp:first-child { margin-top:2px; }
 
-/* The count, pinned right. Tabular so the column of numbers lines up. */
+
 .bo-if-n {
   margin-inline-start:auto; padding-inline-start:6px;
   font-size:11px; font-weight:400; color:var(--text-3);
   font-variant-numeric:tabular-nums;
 }
-/* The blocker dot sits with the label rather than at the far edge: it qualifies
-   the section, where the count measures it. When a section has both, the dot is
-   next to the name and the number stays in its column. */
+
 .bo-if-dot {
   flex:0 0 auto; width:7px; height:7px; border-radius:50%;
   background:var(--error); margin-inline-start:2px;
@@ -1481,36 +1171,21 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-if-dot + .bo-if-n { margin-inline-start:auto; }
 .bo-if-dot:last-child { margin-inline-start:auto; }
 
-/* 200px does not fit "Security (REALITY)" beside an icon and a count, and an
-   ellipsis in a nine-item rail reads as a defect rather than as truncation. The
-   rail takes a short name and the pane heading carries the full one, so this is
-   a backstop for a protocol whose name is longer than expected, not the plan. */
+
 .bo-cf-tab .bo-if-lb {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 
-/* A summary value that is allowed to use a second line. .bo-cf-ell truncates,
-   which is right for a name the operator typed and wrong for one the panel
-   chose: "OpenConnect (cisco)" and "WireGuard (Xray)" both overrun the 168px a
-   rail row leaves, and an ellipsis there hides the value the row is reporting. */
+
 .bo-cf-kv b.bo-if-wrap {
   min-width:0; text-align:end; white-space:normal; overflow-wrap:anywhere;
 }
 
-/* The pane heading. The rail says where you are in two words; this says it in
-   full and adds what the section is for. */
+
 .bo-if-h { margin:0 0 2px; font-size:15px; font-weight:600; color:var(--text); }
 .bo-if-d { margin:0 0 16px; font-size:11.5px; color:var(--text-3); line-height:1.5; }
 
-/* A group of fields inside a section: Certificates under Security, Masquerade
-   under Transport.
- *
- * This replaces <a-divider>Some Title</a-divider>, which ant draws as a centred
- * caption on a full-bleed rule. In a tinted panel that reads as a grey title bar
- * stamped across the pane, and it belongs to no other surface in this UI. Same
- * vocabulary as the rail's group headings instead: a small caps label with a
- * hairline running out to the edge, so a sub-group is quieter than the section
- * heading above it rather than louder. */
+
 .bo-if-sub {
   display:flex; align-items:center; gap:10px;
   margin:22px 0 12px;
@@ -1522,74 +1197,31 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   content:""; flex:1 1 auto; height:1px; background:var(--border);
 }
 
-/* Sections are hidden with v-show, so they stay in the DOM. Every field keeps its
-   state while the operator moves around, and the rail can count what is inside a
-   section that has never been opened. v-if would cost both. */
 
-/* The footer says why Create is disabled. The old form disabled the button and
-   left the operator to guess, which is the defect this whole dialog exists to
-   fix; the button alone cannot carry a reason. */
+
+
 .bo-if-foot { display:flex; align-items:center; gap:12px; }
 .bo-if-why { font-size:12px; color:var(--error); text-align:start; }
 .bo-if-why.ok { color:var(--ok); }
 .bo-if-why b { font-weight:600; }
 .bo-if-btns { margin-inline-start:auto; display:flex; gap:8px; flex:0 0 auto; }
 
-/* The ant modal footer is right-aligned by default, which would push the reason
-   into the buttons instead of giving it the row. */
+
 .bo-inbound-modal .ant-modal-footer { text-align:start; }
 
-/* ================================================================== *
- * clients ledger (the Clients page table)
- *
- * The row used to spend its width on a badge, a wrapping tag list and five
- * 28px buttons crammed against the right edge, while the two figures an
- * operator actually reads - how much is left, how long is left - were the
- * smallest grey text on the line. This inverts that: state collapses to one
- * lamp, the actions collapse to a switch and one menu, and the space goes to
- * the figures.
- * ================================================================== */
 
-/* One glyph for the whole account state, with the label in its tooltip. Hue is
-   doing real work here (it is the reserved status scale), which is why the
-   protocol chips beside it must not also be carrying identity hues.
 
-   Online is its own HUE now (--info, the blue) rather than the ring it used to
-   be. The ring was the right call while online was orthogonal to health, but it
-   was drawn in --ok-weak around an --ok dot, so at 8px the whole glyph read as
-   one slightly larger green circle: online and merely-enabled were the same
-   colour to anyone not comparing two rows side by side. Blue separates on hue,
-   which survives being 8px wide and survives the eight percent of men who
-   cannot tell the green from the amber. */
+
 .bo-lamp { width:8px; height:8px; border-radius:50%; flex:0 0 auto; background:var(--off); }
 .bo-lamp--ok { background:var(--ok); }
 .bo-lamp--warn { background:var(--warn); }
 .bo-lamp--error { background:var(--error); }
 .bo-lamp--off { background:var(--off); }
 .bo-lamp--live { background:var(--info); box-shadow:0 0 0 3px var(--info-weak); }
-/* An account whose clock has not started yet: sold, never connected. It carries
-   NO hue on purpose. It is neither healthy nor unhealthy, and painting it green
-   with everything else is what made "this customer has never once connected"
-   invisible on a page of two hundred rows. A hollow ring reads as "nothing has
-   happened here" in a way no colour does. */
+
 .bo-lamp--idle { background:transparent; box-shadow:inset 0 0 0 1.5px var(--off); }
 
-/* The lamp breathes so a glance at a still screenshot and a glance at the live
-   page do not tell the same story. Opacity only, and never geometry: the lamp
-   sits in a flex row with the email beside it, so animating width or transform
-   would jitter the text of every row it is in.
 
-   Two speeds carry meaning. Online pulses at roughly a resting heart rate
-   because there is a session behind it right now; every other coloured state
-   drifts at less than half that, enough to read as live without a table of
-   fifty rows becoming a strobe. The idle lamp does not pulse at all, which is
-   the whole point of it.
-
-   Every selector below is qualified with .bo-lamp rather than keying off the
-   modifier alone. The account panel's own lamp (.ai-lamp, further down this
-   file) borrows the --on/--off modifier NAMES without being a .bo-lamp, so an
-   unqualified .bo-lamp--off rule reaches into that modal and animates something
-   that is deliberately a flat 45% grey. */
 @keyframes bo-lamp-pulse { 0%,100% { opacity:1; } 50% { opacity:.45; } }
 @keyframes bo-lamp-beat  { 0%,100% { opacity:1; } 50% { opacity:.3;  } }
 .bo-lamp.bo-lamp--ok,
@@ -1597,15 +1229,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-lamp.bo-lamp--error,
 .bo-lamp.bo-lamp--off { animation:bo-lamp-pulse 2.6s ease-in-out infinite; }
 .bo-lamp.bo-lamp--live { animation:bo-lamp-beat 1.1s ease-in-out infinite; }
-/* Motion is decoration here: the hue already carries the state, and the tooltip
-   carries the word. So an operator who has asked their OS for less of it loses
-   nothing by having it removed entirely.
 
-   Every compound selector above is repeated rather than collapsed to a bare
-   .bo-lamp. A media query adds NO specificity, so `.bo-lamp { animation:none }`
-   in here would score 0,1,0 against the 0,2,0 of `.bo-lamp.bo-lamp--ok` outside
-   it and lose - the rule would read as though it worked and the lamps would go
-   on pulsing at exactly the people who asked them not to. */
 @media (prefers-reduced-motion: reduce) {
   .bo-lamp.bo-lamp--ok,
   .bo-lamp.bo-lamp--warn,
@@ -1632,8 +1256,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-meter > i { display:block; height:100%; background:var(--accent); border-radius:999px; }
 .bo-meter--warn > i { background:var(--warn); }
 .bo-meter--error > i { background:var(--error); }
-/* Unlimited is not 0% and not 100%, so it gets neither. A dashed rail says
-   "there is no scale here" without pretending to a value. */
+
 .bo-meter--inf {
   background:repeating-linear-gradient(90deg,var(--border) 0 5px,transparent 5px 10px);
 }
@@ -1652,45 +1275,20 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 }
 
 .bo-lg-seen { font-size:12px; color:var(--text-3); white-space:nowrap; }
-/* The word "Online" in the Last Online cell, on the same row as a lamp that is
-   now --info for exactly this state. Green here and blue two cells to the left
-   would be two colours for one fact. */
+
 .bo-lg-seen--live { color:var(--info); }
 
 .bo-lg-acts { display:inline-flex; align-items:center; gap:6px; justify-content:flex-end; flex-wrap:nowrap; }
 
-/* Denser rows for a big fleet. The two lines that go are the two that repeat
-   what is already visible elsewhere: the comment (searchable) and the absolute
-   date (the relative one above it is the one being scanned).
 
-   !important because the rule being beaten is antd's own size variant,
-   `.ant-table-middle > .ant-table-content > .ant-table-body > table >
-   .ant-table-tbody > tr > td` - seven classes deep, in four near-identical
-   flavours for the scroll and fixed-column cases. Matching that depth would mean
-   copying all four and re-copying them on any antd bump; this is the override
-   that stays correct. It is not winning a fight with our own cascade. */
 .bo-shell .bo-lg--compact .ant-table-tbody > tr > td { padding:6px 14px !important; }
 .bo-lg--compact .bo-lg-note,
 .bo-lg--compact .bo-lg-abs { display:none; }
 .bo-lg--compact .bo-lg-figs { margin-bottom:3px; }
 
-/* ================================================================== *
- * account memberships (the Clients page expander)
- *
- * One block per inbound serving the account. This was a NESTED a-table per
- * inbound: four inbounds meant four column headers, four copies of the same
- * email, and four repeats of the account-wide quota and expiry - the figures
- * the row above already shows once. What actually differs per inbound is the
- * protocol, the credential the customer installs and the bytes that inbound
- * moved, so those are the three columns, and the account-wide controls live on
- * the account row where they belong.
- * ================================================================== */
 
-/* ONE bordered list with hairline dividers, not a stack of separate cards.
-   Each membership used to be its own rounded box with an 8px gap under it, which
-   read as three unrelated things floating in the expanded row - and the gaps
-   were pure empty space in a panel that is short of vertical room. They belong
-   to one account, so they are one list. */
+
+
 .bo-mb-list {
   display:flex; flex-direction:column;
   border:1px solid var(--border); border-radius:9px;
@@ -1702,31 +1300,19 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   border-bottom:1px solid var(--border);
 }
 .bo-mb:last-child { border-bottom:0; }
-/* Disabled ON THIS INBOUND ONLY - the account itself is still enabled, so the
-   row is recessed rather than marked with a status hue. */
+
 .bo-mb.off { opacity:.55; }
 
 .bo-mb-id { display:flex; align-items:center; gap:7px; flex:1 1 210px; min-width:0; }
 
-/* Live on THIS inbound. Hollow at rest rather than filled-grey, so a row of
-   offline memberships reads as an absence of light instead of a row of dots
-   competing with the account lamp above it. */
+
 .bo-mb-lamp {
   width:7px; height:7px; border-radius:50%; flex:0 0 auto;
   border:1px solid var(--border); background:transparent;
 }
-/* Blue, not green, and it has to be: this answers the same question the account
-   lamp above answers ("is there a session"), and that lamp is now --info for
-   online. Leaving this one green would put two colours on one page for one
-   meaning, which is how a status scale stops meaning anything.
-   It does NOT pulse. The account lamp is the one an operator scans a whole page
-   of; these are read a handful at a time inside an expander they deliberately
-   opened, and animating them would have every open row twitching. */
+
 .bo-mb-lamp--live { border-color:var(--info); background:var(--info); box-shadow:0 0 0 2px var(--info-weak); }
-/* Connected, but on one of this account's Xray-native inbounds and the core does
-   not say which. Filled in the same hue with no ring: it is the same evidence,
-   held less certainly, and giving it a second colour would read as a third state
-   an operator has to learn. */
+
 .bo-mb-lamp--maybe { border-color:var(--info); background:var(--info-weak); }
 .bo-mb-name {
   font-weight:500; color:var(--text);
@@ -1734,30 +1320,25 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 }
 .bo-mb-port { color:var(--text-3); font-variant-numeric:tabular-nums; flex:0 0 auto; }
 
-/* The credential this inbound authenticates on. Monospace because it is copied,
-   truncated because a uuid is 36 characters and the whole row is not about it. */
+
 .bo-mb-cred {
   flex:1 1 260px; min-width:0; display:flex; align-items:center; gap:10px;
   font-family:var(--font-mono, ui-monospace, monospace); font-size:12px;
   color:var(--text-2);
 }
-/* One copyable artifact. There can be two of them on the dial-in protocols, whose
-   customer needs a username AND a password, so each is its own click target rather
-   than the whole cell being one. */
+
 .bo-mb-cred-one {
   min-width:0; display:flex; align-items:center; gap:5px; cursor:pointer;
 }
 .bo-mb-cred-one:hover { color:var(--accent); }
-/* The tiny label in front of a value. Without it a bare login name and a bare
-   password are two indistinguishable strings sitting next to each other. */
+
 .bo-mb-cred-k {
   flex:0 0 auto; font-family:var(--ui, inherit); font-size:10px;
   text-transform:uppercase; letter-spacing:.04em; color:var(--text-3);
 }
 .bo-mb-cred-v { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .bo-mb-cred .anticon { flex:0 0 auto; font-size:12px; }
-/* A share link is far too long for the cell, so the tooltip carries the whole of it
-   and wraps rather than running off the edge of the screen. */
+
 .bo-mb-cred-full {
   max-width:420px; margin-top:4px; word-break:break-all; white-space:normal;
   font-family:var(--font-mono, ui-monospace, monospace); font-size:11px; opacity:.85;
@@ -1769,10 +1350,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 }
 .bo-mb-use b { color:var(--text); font-weight:600; }
 
-/* "shared": this membership's figure is the account's Xray-native remainder, not
-   this one inbound's own bytes. Deliberately a quiet label in the neutral ink and
-   NOT one of the four status hues: it qualifies a number, it does not report a
-   health state, and colouring it would put a warning on an ordinary vless account. */
+
 .bo-mb-shared {
   font-size:11px; color:var(--text-3, var(--text-2)); font-style:italic;
   white-space:nowrap;
@@ -1781,16 +1359,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 
 .bo-mb-actions { flex:0 0 auto; margin-inline-start:auto; }
 
-/* ---------------------------------------------------------------------------
- * GRE: the far side's Outbound form, box by box (modals/greConfigModal)
- *
- * Here rather than in a <style> inside that modal for the reason the SSL block
- * below states: Vue strips a <style> out of a template while compiling it, and
- * the block disappears with no warning in a production build.
- *
- * Every selector is under .gre-out. The rules are shaped like a definition list
- * and would otherwise reach every two-column layout in the panel.
- * --------------------------------------------------------------------------- */
+
 .gre-out {
   margin: 12px 0;
   border: 1px solid var(--border);
@@ -1812,9 +1381,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   border-bottom: 1px solid var(--border);
 }
 .gre-out-row:last-child { border-bottom: 0; }
-/* A box that must be left empty is recessed rather than hidden: blank is a
-   decision the operator has to make deliberately, and a missing row reads as an
-   answer nobody gave. */
+
 .gre-out-row--blank { opacity: .72; }
 .gre-out-k { font-size: 12px; color: var(--text-2); }
 .gre-out-v {
@@ -1828,36 +1395,17 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   color: var(--text-3); cursor: default;
 }
 .gre-out-v--none:hover { color: var(--text-3); }
-/* The note spans both columns so a full sentence is not squeezed into the value
-   column, which is sized for an address. */
+
 .gre-out-n {
   grid-column: 1 / -1;
   font-size: 11px; line-height: 1.45; color: var(--text-3);
 }
-/* ---------------------------------------------------------------------------
- * SSL certificate manager (Panel Settings, the SSL tab)
- *
- * Here rather than in a <style> block inside settings/panel/ssl.html: Vue strips
- * <style> out of a template while compiling it, and the production build has the
- * warning about that compiled out, so such a block disappears without a trace and
- * every rule in it is silently dead.
- *
- * Scoped under .settings-page, which settings.html stamps on #app, so nothing
- * here can reach the other pages. The one exception is the confirmation modal at
- * the foot of this block: antd portals every overlay to document.body, outside
- * #app, so a rule scoped under .settings-page would never match it.
- * ------------------------------------------------------------------------ */
+
 
 .settings-page .ssl-alert { margin: 0 0 14px; }
 .settings-page .ssl-alert-btn { margin-top: 10px; }
 
-/* THE TABLE. A grid, not a-table: three of the six cells are custom controls, and
-   nothing here sorts or paginates, so the table component would carry no weight.
 
-   The scroll container is the OUTER element and the grid inside it holds a
-   min-width. Letting the grid itself shrink instead collapses the two switch
-   columns into each other on a phone, which is the one place a mis-click flips a
-   listener off. */
 .settings-page .ssl-table { overflow-x: auto; margin-bottom: 16px; }
 
 .settings-page .ssl-grid {
@@ -1870,9 +1418,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 
 .settings-page .ssl-row {
   display: grid;
-  /* Seven columns now: name, issuer, life, and then three fixed-width switch or
-     action columns. The three stay fixed while the first three take the slack, so
-     the switches never drift apart as the window widens. */
+  
   grid-template-columns:
     minmax(170px, 2fr) minmax(120px, 1.3fr) minmax(95px, .9fr) minmax(115px, 1.1fr) 84px 74px 74px 52px;
   align-items: center;
@@ -1893,13 +1439,10 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   padding-bottom: 8px;
 }
 
-/* The two switch columns are centred under centred headers, so the column reads
-   as a column rather than as two ragged controls. */
+
 .settings-page .ssl-col-mid { text-align: center; }
 
-/* NAME. Wraps rather than truncating: a hostname is the row's identity and half
-   of one identifies nothing. The tags sit on their own line when the name is
-   long, which is why this is a flex row that wraps and not a nowrap ellipsis. */
+
 .settings-page .ssl-cell-name {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
   min-width: 0;
@@ -1918,8 +1461,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   background: currentColor;
 }
 
-/* NICKNAME. The pencil is always present, including on an empty cell, so a blank
-   nickname still reads as something you can set rather than as missing data. */
+
 .settings-page .ssl-cell-nick {
   display: flex;
   align-items: center;
@@ -1932,7 +1474,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   white-space: nowrap;
 }
 .settings-page .ssl-nick-empty::before {
-  /* An em dash would read as a value. This is a placeholder for absence. */
+  
   content: "-";
   color: var(--text-3);
 }
@@ -1950,8 +1492,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
-/* LIFE LEFT. The bar answers "is this fine" before the number is read, and the
-   number is there because "fine" is not a date. */
+
 .settings-page .ssl-cell-life { min-width: 0; }
 .settings-page .ssl-days { display: block; font-size: var(--fs-sm); }
 .settings-page .ssl-meter {
@@ -1960,8 +1501,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 }
 .settings-page .ssl-meter i { display: block; height: 100%; border-radius: 2px; }
 
-/* The reserved status scale, and the only place these four hues appear on this
-   page. Every one of them ships with the sentence beside it, never colour alone. */
+
 .settings-page .ssl-health-ok { color: var(--ok); }
 .settings-page .ssl-health-warn { color: var(--warn); }
 .settings-page .ssl-health-bad { color: var(--error); }
@@ -1985,9 +1525,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   height: auto; margin: 0; white-space: normal; overflow-wrap: anywhere;
 }
 
-/* NOTHING YET. A table with no rows teaches nothing, and this page is seen for
-   the first time by someone who has never got a certificate before, so the empty
-   state says what is wrong right now and the row below it says what to type. */
+
 .settings-page .ssl-blank {
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-lg);
@@ -2008,10 +1546,9 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   line-height: var(--lh-base);
 }
 
-/* THE LAST ROW: getting one, on the same surface as managing them. */
+
 .settings-page .ssl-new { display: flex; gap: 10px; align-items: flex-start; }
-/* The gear sits beside the button it modifies, not in a settings panel somewhere
-   else: it changes what pressing Get SSL is about to do. */
+
 .settings-page .ssl-gear { flex: none; }
 .settings-page .ssl-new-input { flex: 1; min-width: 0; }
 .settings-page .ssl-new-note {
@@ -2021,10 +1558,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   line-height: var(--lh-base);
 }
 
-/* PROGRESS. A bar, a percentage and one sentence. The black terminal that used to
-   sit here answered a question the operator was not asking; it now lives one click
-   away behind the log button, which is where it belongs and where it is still
-   live. */
+
 .settings-page .ssl-progress {
   margin-top: 16px;
   padding: 14px 16px;
@@ -2045,16 +1579,14 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   font-weight: var(--fw-medium);
   min-width: 0;
 }
-/* The percentage is the one number here, and it sits beside a bar that moves, so
-   it gets tabular figures to stop it jittering as the digits change. */
+
 .settings-page .ssl-progress-pct {
   margin-inline-start: auto;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .settings-page .ssl-log-btn { position: relative; }
-/* How many steps failed, on the button that opens the log. Only drawn when it is
-   non-zero, so it is never a decoration. */
+
 .settings-page .ssl-log-badge {
   position: absolute;
   top: -6px;
@@ -2075,15 +1607,12 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   font-size: var(--fs-sm);
   color: var(--text-2);
   line-height: var(--lh-base);
-  /* The sentence changes every few seconds and the lines differ in length, so the
-     block is held at two lines' height: without this the whole page below it
-     jumps each time a shorter step replaces a longer one. */
+  
   min-height: calc(var(--fs-sm) * var(--lh-base) * 2);
 }
 
-/* The log window. Rules are NOT scoped under .settings-page: antd portals a modal
-   to document.body, outside #app. */
-/* The nickname editor. Outside .settings-page: antd portals it to document.body. */
+
+
 .ssl-nick-modal .ssl-nick-for {
   margin-bottom: 10px;
   font-family: var(--font-mono);
@@ -2098,8 +1627,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   line-height: var(--lh-base);
 }
 
-/* THE LOG WINDOW. One <pre> of the real output rather than a styled step list:
-   what an operator opens a log for is what the tool actually printed. */
+
 .ssl-log-modal .ant-modal-body { padding: 16px; }
 .ssl-log-modal .ssl-rawlog-bar {
   display: flex;
@@ -2126,17 +1654,13 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   font-size: var(--fs-sm);
   line-height: 1.55;
   color: var(--text);
-  /* The output is the point, so it stays selectable and wraps rather than being
-     cut off; long acme.sh lines are informative right to the end. */
+  
   white-space: pre-wrap;
   word-break: break-word;
   user-select: text;
 }
 
-/* The key-algorithm popup. Also outside .settings-page, for the same reason: antd
-   portals it to document.body. Hand-built rows rather than a-radio-group because
-   each option carries a sentence explaining what it costs, and an antd radio puts
-   its label on one line. */
+
 .ssl-key-modal .ssl-key-intro {
   margin-bottom: 14px;
   color: var(--text-2);
@@ -2191,14 +1715,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   line-height: var(--lh-base);
 }
 
-/* ---------------------------------------------------------------------------
- * THE CONFIRMATION, and NOT under .settings-page.
- *
- * antd renders a modal into a wrapper appended to document.body, which is
- * outside #app and therefore outside the .settings-page scope. The template
- * passes wrap-class-name="ssl-modal" so these rules have something of their own
- * to hang on; a .settings-page prefix here would match nothing at all.
- * ------------------------------------------------------------------------ */
+
 
 .ssl-modal .ssl-modal-names { margin-bottom: 12px; }
 .ssl-modal .ssl-modal-names .ant-tag { margin: 0 6px 6px 0; }
@@ -2225,8 +1742,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   line-height: var(--lh-base);
 }
 
-/* What it costs, last and quiet. It is the one line that is true whatever else
-   the modal is showing, so it reads as a footnote rather than as a warning. */
+
 .ssl-modal .ssl-modal-cost {
   margin-top: 14px;
   padding-top: 12px;
@@ -2236,18 +1752,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   line-height: var(--lh-base);
 }
 
-/* ================================================================== *
- * section nav: the vertical tree on Settings and Xray
- *
- * Replaces the seven-tab <a-tabs> strip those two pages opened with. The
- * sections stack down the side and the open one unfolds to list its
- * <a-collapse> panels, so both levels of the page are legible at once
- * instead of one hiding the other.
- *
- * The tree sticks below the topbar rather than scrolling away with the
- * form: a section like General is six panels tall, and losing the nav
- * three screens down is what made the tab strip feel like a dead end.
- * ================================================================== */
+
 
 .bo-secnav-layout {
   display: flex;
@@ -2259,14 +1764,13 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   flex: 0 0 246px;
   width: 246px;
   position: sticky;
-  /* clears the sticky .bo-topbar, which is 44px at every breakpoint */
+  
   top: 56px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 10px;
-  /* Its own scroll, so a long tree can never push the page taller than the
-     form beside it. 132px is the topbar plus the sticky offset plus room. */
+  
   max-height: calc(100vh - 132px);
   overflow-y: auto;
 }
@@ -2281,8 +1785,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   border-radius: var(--radius-sm);
   background: transparent;
   font: inherit;
-  /* --fs-base, the same size the a-collapse headers this nav points at are
-     set in, so the two levels of the page read at one scale. */
+  
   font-size: var(--fs-base);
   font-weight: var(--fw-semibold);
   color: var(--text-2);
@@ -2296,10 +1799,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 
 .bo-secnav-sec .anticon { font-size: 17px; flex: none; }
 
-/* Two lines, not one with an ellipsis. Clipping the section names is what the
-   tab strip did, and it is why ru/fa/ar were the worst place to use it, so a
-   nav that reintroduced the clipping would have fixed nothing. Same clamp the
-   rail uses on the same kind of label. */
+
 .bo-secnav-label {
   flex: 1 1 auto;
   min-width: 0;
@@ -2311,8 +1811,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   overflow-wrap: anywhere;
 }
 
-/* Points along the list when shut and into it when open. It mirrors in RTL
-   like the rail's collapse chevron does. */
+
 .bo-secnav-chev {
   flex: none;
   font-size: 12px !important;
@@ -2347,7 +1846,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   transition: background var(--dur-fast) var(--ease),
               color var(--dur-fast) var(--ease);
 }
-/* The hairline that ties the children to their parent. */
+
 .bo-secnav-sub::before {
   content: "";
   position: absolute;
@@ -2361,9 +1860,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 
 .bo-secpanes { flex: 1 1 auto; min-width: 0; }
 
-/* Narrow screens: the tree stops being a column and becomes a block above the
-   form. No drawer and no second nav gesture, because the rail already owns the
-   one the reader knows. */
+
 @media (max-width: 900px) {
   .bo-secnav-layout { flex-direction: column; }
   .bo-secnav {
@@ -2374,18 +1871,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   }
 }
 
-/* ================================================================== *
- * account info: the whole account in one panel
- *
- * Two columns. The left is everything true of the ACCOUNT and is pinned:
- * identity, health, quota, runway, its one subscription with a QR, and the
- * exports that cover every membership at once. The right is the memberships,
- * each opening to whatever that protocol actually gives the customer.
- *
- * a-modal portals its body OUT of #app, so none of this may be scoped under
- * .clients-page or a theme class on the shell. It themes off the tokens
- * directly, which are declared on :root / body.dark and reach the portal.
- * ================================================================== */
+
 
 .ai-dos {
   display: grid;
@@ -2397,9 +1883,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   .ai-dos { grid-template-columns: 1fr; }
 }
 
-/* Both tracks need this. A grid item defaults to min-width:auto, so the nowrap
-   share link inside a membership forced the whole column wider than the modal and
-   put a horizontal scrollbar under the dialog. */
+
 .ai-side, .ai-mem { min-width: 0; }
 
 .ai-side {
@@ -2441,7 +1925,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   font-weight: var(--fw-bold); color: var(--text-3);
 }
 
-/* Centred, because it is the one thing on this panel a customer points a phone at. */
+
 .ai-qr-wrap { display: flex; justify-content: center; margin: 8px 0 9px; }
 .ai-qr-wrap canvas {
   width: 150px; height: 150px;
@@ -2476,7 +1960,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .ai-kv .v { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ai-kv .v.mono { font-family: var(--font-mono); font-size: var(--fs-xs); }
 
-/* ---- the membership list ---- */
+
 
 .ai-mem-head { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
 .ai-empty, .ai-none {
@@ -2488,8 +1972,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   background: var(--surface); margin-bottom: 8px; overflow: hidden;
 }
 .ai-item.open { border-color: var(--border-strong); }
-/* Switched off on this inbound while the account itself is enabled: the row is
-   dimmed rather than hidden, because it is a fault worth seeing. */
+
 .ai-item.off .ai-item-nm, .ai-item.off .ai-item-pr { opacity: .55; }
 
 .ai-item-h {
@@ -2504,7 +1987,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .ai-item-pr { font-size: var(--fs-xs); color: var(--text-3); flex: none; }
 .ai-item-sp { flex: 1 1 auto; }
 .ai-item-use { font-size: var(--fs-xs); color: var(--text-3); flex: none; white-space: nowrap; }
-/* In the header so a membership can be exported without opening it. */
+
 .ai-item-exp { display: flex; gap: 5px; flex: none; }
 .ai-chev { color: var(--text-3); flex: none; font-size: 11px; }
 
@@ -2512,15 +1995,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   width: 8px; height: 8px; border-radius: 50%; flex: none;
   background: var(--text-3); opacity: .5;
 }
-/* These two used to be keyed on .bo-lamp--on / .bo-lamp--off, which NOTHING sets:
-   the panel fills this lamp from app.membershipLampClass(), the same function the
-   expander on the Clients page uses, and that returns bo-mb-lamp--live,
-   bo-mb-lamp--maybe or ''. So neither rule ever matched. The generic
-   .bo-mb-lamp--live above did match, but it scores the same 0,1,0 as .ai-lamp and
-   loses on source order to the grey background six lines up - which is why this
-   lamp sat grey for every membership of every account, connected or not, and read
-   as "nobody is ever online". Keyed on the real classes now, and compounded so
-   they outrank .ai-lamp rather than depending on where they sit in the file. */
+
 .ai-lamp.bo-mb-lamp--live {
   background: var(--info); opacity: 1; box-shadow: 0 0 0 3px var(--info-weak);
 }
@@ -2544,8 +2019,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   .ai-item-exp { display: none; }
 }
 
-/* A QR small enough to sit in a list is there to be recognised; clicking it opens
-   the one you point a phone at. */
+
 .ai-zoomable { cursor: zoom-in; }
 .ai-zoom-body { text-align: center; }
 .ai-zoom-body canvas {
@@ -2555,7 +2029,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .ai-zoom-link { margin-top: 12px; text-align: start; }
 .ai-zoom-body .ai-btns { justify-content: center; }
 
-/* More Information: one membership, in the same vocabulary as the account panel. */
+
 .mi-head {
   display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
   padding-bottom: 12px; margin-bottom: 13px; border-bottom: 1px solid var(--border);
@@ -2563,86 +2037,29 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .mi-head-sp { flex: 1 1 auto; }
 .mi-wrap .ai-card + .ai-card { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
 
-/* ==================================================================
- * a-dropdown menus that carry a SELECTION
- *
- * Distinct from a-select's dropdown, which this panel has themed for a long
- * time (.ant-select-dropdown-menu-item-selected, in custom.css). A plain
- * a-dropdown had never needed a selected state until the Clients page grew a
- * "Sort by" menu, so the item fell through to ant's own defaults: a muddy
- * #b3c7c0 fill under white-at-65% text, which is neither of this panel's
- * themes and is unreadable in both.
- *
- * Tokens rather than two theme-specific blocks. --accent and --accent-weak are
- * redefined per theme on :root, and a dropdown overlay is PORTALLED onto <body>
- * where no page or #app scoping reaches it, so reading the value off :root is
- * the only thing that works in the portal AND follows the theme. That is also
- * why the markup passes the theme class down to the overlay by hand.
- *
- * Same shape as the client form's selected tab (.bo-cf-tab[aria-selected]):
- * accent text on a weak accent wash, weight for the non-colour cue. A filled
- * accent bar was tried first and read as a hover state on a list that already
- * highlights on hover.
- * ==================================================================
- *
-   The selectors are deliberately over-qualified. Two existing rules already
-   colour this element and both would otherwise win:
-     custom.css  .dark .ant-dropdown-menu .ant-dropdown-menu-item   (0,3,0)
-     ant-bridge  .ant-dropdown-menu-item                            (0,1,0)
-   The second is only one class, but ant-bridge.css is the LAST stylesheet the
-   page loads, so at equal specificity it beats anything written here. Matching
-   0,3,0 clears the bridge rule outright and ties the dark one, which
-   components.css then wins on source order. A bare
-   .ant-dropdown-menu-item-selected was tried and lost in both themes: the fill
-   changed and the text stayed ant's grey. */
+
 .ant-dropdown-menu .ant-dropdown-menu-item.ant-dropdown-menu-item-selected,
 .ant-dropdown-menu .ant-dropdown-menu-item.ant-dropdown-menu-item-selected > a {
   color: var(--accent);
   background-color: var(--accent-weak);
   font-weight: 600;
 }
-/* Hover on the already-selected row must not fall back to ant's blue-grey.
-   Same fill as at rest, so the row does not appear to change meaning under the
-   pointer: the cursor is the affordance, the colour is the state. One class
-   further up again, to clear custom.css's own dark hover rule. */
+
 .ant-dropdown-menu .ant-dropdown-menu-item.ant-dropdown-menu-item-selected:hover,
 .ant-dropdown-menu .ant-dropdown-menu-item.ant-dropdown-menu-item-selected > a:hover {
   color: var(--accent);
   background-color: var(--accent-weak);
 }
 
-/* ================================================================== *
- * Inbounds list: the Manifest row
- *
- * The list page used to spend eleven columns on one inbound, and up to a
- * dozen coloured pills per row: protocol, network, TLS, Reality, five
- * account popovers, traffic, all-time, expiry. Nothing had a shape, so
- * nothing could be scanned.
- *
- * Five columns now. Remark, protocol, port, network and security collapse
- * into one identity cell (a name over a monospace signature); traffic and
- * all-time become a used/cap pair over a meter; the five account popovers
- * become one segmented bar with a plain-English line under it.
- *
- * Deliberately NOT scoped under .inbounds-page. Some of these run inside
- * a-popover content, which antd portals onto <body>, outside #app and
- * therefore outside the page class. The bo-il- prefix is the isolation.
- * ================================================================== */
 
-/* --- identity ----------------------------------------------------- */
+
+
 .bo-il-ident { display:flex; align-items:center; gap:9px; min-width:0; }
 .bo-il-ident > .bo-il-lines { min-width:0; }
 
-/* Two type sizes and no more, both straight off the scale: --fs-base for
-   anything that answers the row's question (the remark, the figure, the
-   count) and --fs-sm for anything that qualifies the answer. An earlier
-   pass ran a step lower throughout, at 13.5/11px, which is what the
-   prototype was drawn at in a page of its own - next to the panel's other
-   tables, whose cells inherit --fs-base, the whole row read as fine print. */
 
-/* Health, not intent: the switch beside it says what the operator asked
-   for, this says what the row actually is right now. Always paired with
-   the title text below, never colour alone. */
+
+
 .bo-il-lamp {
   width:9px; height:9px; border-radius:50%; flex:none;
   background:var(--off);
@@ -2656,41 +2073,28 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   display:block; font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text);
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
-/* The technical signature: protocol, where it listens, how it is wrapped.
-   Pinned LTR because it is machine text and a Persian or Arabic locale
-   would otherwise reorder ":8080 - tcp - tls" around the separators.
-   A monospace face sets smaller than the sans at the same size, so this
-   still reads a clear step below the remark at --fs-sm. */
+
 .bo-il-meta {
   display:block; font-family:var(--font-mono); font-size:var(--fs-sm);
   color:var(--text-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   direction:ltr; unicode-bidi:isolate; text-align:start;
 }
-/* The protocol name is the "what is this" answer and the only part of this
-   line anyone reads first, so it takes the full size while the transport and
-   security tokens beside it stay a step down. It does not fight the remark
-   above it: different family, lighter colour. */
+
 .bo-il-meta b {
   color:var(--text-2); font-weight:var(--fw-semibold); font-size:var(--fs-base);
 }
-/* Inside the mobile info popover there is no column to overflow, and the
-   signature is the heading of the whole panel, so it wraps instead. */
+
 .bo-il-meta--wrap { white-space:normal; overflow:visible; }
 
-/* Separator between the blocks of that popover. A plain rule rather than
-   a-divider, which brings its own vertical rhythm and a wrapper element. */
+
 .bo-il-rule { border-top:1px solid var(--border); margin:9px 0; }
 
-/* On a phone the table drops table-layout:fixed (the wide one gets it from
-   scroll.x, the narrow one has no scroll set), so a cell that refuses to wrap
-   makes the whole table wider than the screen and pushes the last column off
-   the right edge. Both lines wrap here instead. Vertical room is the thing a
-   phone has; ellipsis is for the desktop column, which is measured. */
+
 @media (max-width:768px) {
   .bo-il-name, .bo-il-meta { white-space:normal; overflow-wrap:anywhere; }
 }
 
-/* --- data + accounts share one head/bar/foot shape ---------------- */
+
 .bo-il-top {
   display:flex; align-items:baseline; justify-content:space-between;
   gap:10px; font-size:var(--fs-base); margin-bottom:5px;
@@ -2713,8 +2117,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-il-meter--warn > i { background:var(--warn); }
 .bo-il-meter--error > i { background:var(--error); }
 
-/* One bar, five segments, sized by share. Replaces five a-popover tags
-   whose numbers had to be read one at a time to learn the same thing. */
+
 .bo-il-acc {
   display:flex; gap:1px; height:5px; border-radius:var(--radius-pill);
   background:var(--surface-2); overflow:hidden;
@@ -2729,11 +2132,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-il-n { font-family:var(--font-mono); font-weight:var(--fw-semibold); color:var(--text); }
 .bo-il-online { font-family:var(--font-mono); font-size:var(--fs-sm); color:var(--info); }
 
-/* --- endpoint ------------------------------------------------------
-   The address a client dials. Right-aligned in its column so the ports
-   stack and the eye runs down one edge rather than hunting a different
-   offset per row; the host is the part that repeats, so it recedes and
-   the port keeps the contrast. */
+
 .bo-il-ep {
   display:flex; flex-direction:column; align-items:flex-end; gap:3px;
   font-family:var(--font-mono); font-size:var(--fs-sm);
@@ -2748,14 +2147,10 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-il-ep--start .bo-il-ep-line { margin-inline-end:0; margin-inline-start:-5px; }
 .bo-il-ep-line:hover { background:var(--surface-2); }
 .bo-il-ep-tag { color:var(--text-3); margin-inline-end:6px; }
-/* No text-overflow here. endpointHost() has already elided from the middle,
-   and a CSS ellipsis on top of that produced a host with TWO of them
-   (cdn.a-very-…xampl…), which reads as corruption rather than truncation. */
+
 .bo-il-ep-host { color:var(--text-3); }
 .bo-il-ep-port { color:var(--text); font-weight:var(--fw-semibold); }
-/* Present at rest but nearly silent: a copy glyph on every row of a long
-   table is noise, and one that only appears on hover cannot be found by
-   someone who does not already know it is there. */
+
 .bo-il-ep-copy {
   margin-inline-start:6px; font-size:11px; color:var(--text-3);
   opacity:.35; transition:opacity var(--dur-fast) var(--ease);
@@ -2763,17 +2158,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-il-ep-line:hover .bo-il-ep-copy { opacity:1; color:var(--accent); }
 .bo-il-ep-more { font-size:var(--fs-xs); color:var(--text-3); cursor:default; }
 
-/* --- the .ovpn download, against the protocol name -----------------
-   Inline with "OpenVPN" rather than out in the actions cell, because it
-   is not a row action like edit or delete - it is what that word means
-   here. Accent, because it is an action with an outcome, and because it
-   only ever appears on OpenVPN rows, so it cannot become wallpaper the
-   way a per-row accent on every row would.
 
-   Sized OFF the protocol name rather than at a number of its own, so the
-   two cannot drift if the scale moves. The multiplier is not decoration:
-   an icon glyph does not fill its em box the way letters do, so at a
-   nominal 14px it reads visibly smaller than the 14px word beside it. */
 .bo-il-dl {
   font-size:calc(var(--fs-base) * 1.35); color:var(--accent);
   margin-inline-start:8px; vertical-align:-4px;
@@ -2782,15 +2167,15 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 }
 .bo-il-dl:hover { background:var(--accent-weak); }
 
-/* --- expiry + the no-limit mark ----------------------------------- */
-/* Full size: this is the whole content of its column, not a qualifier. */
+
+
 .bo-il-exp { font-family:var(--font-mono); font-size:var(--fs-base); color:var(--text-2); }
 .bo-il-exp--warn { color:var(--warn); }
 .bo-il-exp--error { color:var(--error); }
 .bo-il-inf { font-size:var(--fs-md); line-height:1; color:var(--text-3); }
 .bo-il-none { font-size:var(--fs-base); color:var(--text-3); }
 
-/* Clients: responsive workspace and direct account actions. */
+
 .clients-page .bo-content,.inbounds-page .bo-content,.clients-page .bo-topbar-inner,.inbounds-page .bo-topbar-inner{max-width:none}
 .clients-page .bo-content{padding:10px 12px 20px}
 .clients-page .bo-lg>.ant-card-body{padding:0}
@@ -2849,7 +2234,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-client-account-dialog .ai-btns .ant-btn{min-height:40px}
 }
 
-/* Keep the quick action and all secondary icon buttons in intentional rows on narrow cards. */
+
 @media(max-width:700px){
   .clients-page .bo-client-card-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:5px}
   .clients-page .bo-client-card-actions .bo-client-quick{grid-column:1/-1;width:100%;min-width:0}
@@ -2857,7 +2242,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 }
 
 
-/* Account cards: independent height, readable quota split, inline memberships. */
+
 .clients-page .bo-client-card-grid { align-items:start; gap:14px; grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr)); }
 .clients-page .bo-client-card { padding:14px; gap:10px; border-radius:12px; box-shadow:0 3px 12px rgba(0,0,0,.13); transition:border-color var(--dur-fast),box-shadow var(--dur-fast); }
 @media(hover:hover) { .clients-page .bo-client-card:hover { box-shadow:0 5px 18px rgba(0,0,0,.20); } }
@@ -2910,3 +2295,129 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   .clients-page .bo-client-card-actions .bo-client-op,.bo-card-downloads .ant-btn,.bo-card-credential { min-height:44px; }
 }
 @media(prefers-reduced-motion:reduce) { .clients-page .bo-client-card,.bo-card-traffic-bar i { transition:none; } }
+
+
+/* Clients V3 — responsive cards, dense desktop table, shared tokens. */
+.clients-page{--cl-card:#fff;--cl-border:#d5dde7;--cl-sub:#f5f7fb;--cl-secondary:#5c6e83;--cl-shadow:0 6px 18px #12253e16,0 1px 3px #12253e12;--cl-down:#2877c7;--cl-up:#8257c7}
+body.dark .clients-page,.clients-page.dark{--cl-card:#24334a;--cl-border:#526581;--cl-sub:#19273b;--cl-secondary:#b1bed1;--cl-shadow:0 8px 18px #0007,0 2px 4px #0006;--cl-down:#5aa7f4;--cl-up:#b296f0}
+html[data-theme='ultra-dark'] .clients-page{--cl-card:#171a20;--cl-border:#515865;--cl-sub:#0e1015;--cl-secondary:#b6bcc9;--cl-down:#62a9ed;--cl-up:#bba2ed}
+.clients-page .bo-client-cards{background:var(--bg);padding:14px;border-radius:12px}
+.clients-page .bo-client-card-grid{gap:18px;align-items:stretch;grid-template-columns:repeat(auto-fill,minmax(min(100%,345px),1fr))}
+.clients-page .bo-client-card{background:var(--cl-card)!important;border:1px solid var(--cl-border)!important;border-radius:14px;padding:15px;gap:12px;box-shadow:var(--cl-shadow)!important}
+.clients-page .bo-client-card:hover{border-color:var(--info)!important}
+.clients-page .bo-client-card.is-selected{outline:2px solid var(--accent);outline-offset:1px}
+.clients-page .bo-client-card-head{padding-bottom:0;border:0;gap:9px}
+.clients-page .bo-client-name-link{font-size:14px;font-weight:650;line-height:1.35;color:var(--text);white-space:normal;overflow-wrap:anywhere}
+.clients-page .bo-client-card-head .ant-checkbox-wrapper{min-height:26px;min-width:24px}
+.clients-page .bo-client-card-meta{color:var(--cl-secondary);font-size:12px}
+.clients-page .bo-card-traffic{background:transparent;padding:10px 0 0;border-top:1px solid var(--cl-border);border-radius:0;gap:7px}
+.bo-card-section-label{font-size:11px;font-weight:600;color:var(--cl-secondary);letter-spacing:.025em}
+.clients-page .bo-card-traffic-value b{font-size:21px;line-height:1.2;font-weight:700}
+.clients-page .bo-card-traffic-value>span{font-size:12px;color:var(--cl-secondary)}
+.clients-page .bo-card-traffic-bar{height:8px;background:var(--surface-2);border:0;box-shadow:inset 0 0 0 1px var(--cl-border)}
+.clients-page .bo-card-down{background:var(--cl-down)}
+.clients-page .bo-card-up{background:var(--cl-up)}
+.clients-page .bo-card-traffic-bar.bo-meter--warn i{background:var(--warn)}
+.clients-page .bo-card-traffic-bar.bo-meter--error i{background:var(--error)}
+.clients-page .bo-card-traffic-legend{color:var(--cl-secondary);font-size:11px;gap:5px 12px}
+.clients-page .bo-card-traffic-legend span{display:inline-flex;align-items:center;gap:4px}
+.bo-legend-down,.bo-legend-up{width:7px;height:7px;border-radius:2px;display:inline-block;background:var(--cl-down)}
+.bo-legend-up{background:var(--cl-up)}
+.clients-page .bo-card-speed{background:transparent;border:0;border-radius:0;color:var(--cl-secondary);padding:0;font-size:11px}
+.clients-page .bo-card-speed.is-limited{background:var(--warn-weak);color:var(--warn);padding:7px 9px;border-radius:7px;border:1px solid var(--warn)}
+.clients-page .bo-card-speed b{font-weight:600}
+.clients-page .bo-card-membership{background:var(--cl-sub);border:1px solid var(--cl-border);padding:11px;border-radius:9px;gap:9px}
+.clients-page .bo-card-protocol{color:var(--info);font-size:12px}
+.clients-page .bo-card-inbound-name{font-size:12px;color:var(--cl-secondary)}
+.clients-page .bo-card-credentials{gap:7px}
+.clients-page .bo-card-credential{background:transparent;border:1px solid var(--cl-border);min-height:36px;font-size:12px}
+.clients-page .bo-card-credential span{color:var(--cl-secondary);font-weight:600;font-size:10px}
+.clients-page .bo-card-credential b{font-family:var(--font-mono);font-size:12px;font-weight:600}
+.clients-page .bo-card-credential.is-login b{white-space:normal;overflow:visible;overflow-wrap:anywhere;word-break:break-all;text-overflow:clip}
+.clients-page .bo-card-membership-actions{gap:8px;align-items:center}
+.clients-page .bo-card-membership-actions .bo-card-downloads{flex:1 1 150px;gap:6px}
+.clients-page .bo-card-downloads .ant-btn{background:var(--accent-strong)!important;border-color:var(--accent-strong)!important;color:var(--on-accent)!important;font-weight:600}
+.clients-page .bo-card-downloads .ant-btn:hover{filter:brightness(1.09)}
+.clients-page .bo-account-actions{display:flex;justify-content:space-between;gap:6px;padding:0;border:0}
+.clients-page .bo-account-actions .ant-btn,.clients-page .bo-card-reset.ant-btn{background:transparent!important;color:var(--cl-secondary)!important;border:1px solid var(--cl-border)!important;box-shadow:none!important}
+.clients-page .bo-account-actions .ant-btn:hover,.clients-page .bo-card-reset.ant-btn:hover{color:var(--info)!important;border-color:var(--info)!important}
+.clients-page .bo-account-actions .bo-card-delete.ant-btn{color:var(--error)!important;border-color:transparent!important;background:var(--error-weak)!important}
+.clients-page .bo-lg--compact .bo-client-card{gap:8px;padding:11px}
+.clients-page .bo-lg--compact .bo-card-membership{padding:8px}
+.clients-page .bo-users-table .ant-table-thead>tr>th{font-size:12px;font-weight:600;color:var(--cl-secondary);background:var(--surface-2)}
+.clients-page .bo-users-table .ant-table-tbody>tr>td{padding:10px 10px!important;vertical-align:middle;border-bottom:1px solid var(--border)}
+.clients-page .bo-lg--compact .bo-users-table .ant-table-tbody>tr>td{padding:6px 9px!important}
+.clients-page .bo-users-table .bo-lg-who{gap:7px}
+.clients-page .bo-users-table .bo-client-state{font-size:11px;color:var(--cl-secondary);margin-top:4px}
+.clients-page .bo-tu{display:grid;gap:5px;max-width:220px;min-width:0}
+.clients-page .bo-tu-head{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px;color:var(--cl-secondary);font-variant-numeric:tabular-nums}
+.clients-page .bo-tu-head b{font-size:13px;font-weight:650;color:var(--text)}
+.clients-page .bo-tu-head .bo-card-reset{margin-inline-start:auto;min-width:26px;height:26px;padding:0 4px}
+.clients-page .bo-tu .bo-card-traffic-bar{height:6px}
+.clients-page .bo-tu-foot{display:flex;align-items:center;gap:5px;flex-wrap:wrap;color:var(--cl-secondary);font-size:10px;line-height:1.4;font-variant-numeric:tabular-nums}
+.clients-page .bo-tu-foot b{margin-inline-start:auto}
+.clients-page .bo-tspeed{font-size:10px;color:var(--cl-secondary);line-height:1.4}
+.clients-page .bo-tspeed.limited{color:var(--warn);font-weight:650}
+.clients-page .bo-table-connections{display:grid;gap:5px;min-width:0}
+.clients-page .bo-tconn{display:grid;grid-template-columns:minmax(105px,auto) minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:5px 0;border-bottom:1px solid var(--border);min-width:0}
+.clients-page .bo-tconn:last-child{border-bottom:0}
+.clients-page .bo-tconn-id{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;font-size:11px}
+.clients-page .bo-tproto{color:var(--info);font-weight:650}
+.clients-page .bo-tconn-name{color:var(--cl-secondary);overflow-wrap:anywhere}
+.clients-page .bo-tconn-use{color:var(--cl-secondary);font-size:10px}
+.clients-page .bo-tconn-id .ant-switch{flex:none}
+.clients-page .bo-tconn-cred{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
+.clients-page .bo-tcred{display:inline-flex;align-items:center;gap:5px;background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:4px 6px;color:var(--text);font:inherit;text-align:start;min-width:0;max-width:100%;cursor:pointer}
+.clients-page .bo-tcred span{font-size:9px;color:var(--cl-secondary);text-transform:uppercase;flex:none}
+.clients-page .bo-tcred b{font-family:var(--font-mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.clients-page .bo-tcred.is-login b{white-space:normal;overflow-wrap:anywhere;word-break:break-all}
+.clients-page .bo-tcred .anticon{font-size:11px;flex:none;color:var(--cl-secondary)}
+.clients-page .bo-tcred:hover{border-color:var(--info)}
+.clients-page .bo-tconn-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-start}
+.clients-page .bo-tconn-actions .bo-card-downloads{flex:0 0 auto;gap:4px}
+.clients-page .bo-tconn-actions .bo-card-downloads .ant-btn{flex:none;width:62px;min-width:62px;min-height:28px;height:28px;padding:0 5px;font-size:11px}
+.clients-page .bo-tconn-actions .bo-card-downloads .ant-btn .anticon{font-size:11px}
+.clients-page .bo-tconn-actions .bo-client-actions{gap:5px;flex-wrap:wrap}
+.clients-page .bo-tconn-actions .bo-client-actions .anticon{font-size:14px!important}
+.clients-page .bo-tconn-actions .bo-client-actions svg{width:14px;height:14px}
+.clients-page .bo-table-enable{display:flex;justify-content:flex-end;margin-bottom:6px}
+.clients-page .bo-users-table .bo-account-actions{justify-content:flex-end;flex-wrap:nowrap;gap:4px}
+.clients-page .bo-users-table .bo-account-actions .ant-btn{flex:0 0 auto;min-width:28px;width:28px;min-height:28px;height:28px;padding:0}
+.clients-page .bo-users-table .bo-account-actions .ant-btn .anticon{font-size:13px}
+@media(max-width:1600px){.clients-page .bo-tconn{grid-template-columns:minmax(0,1fr) auto;gap:5px 8px}.clients-page .bo-tconn-id{grid-column:1/-1}}
+@media(max-width:700px){.clients-page .bo-client-cards{padding:7px}.clients-page .bo-client-card-grid{grid-template-columns:minmax(0,1fr);gap:13px}.clients-page .bo-client-card{padding:12px}.clients-page .bo-account-actions .ant-btn{min-height:44px}.clients-page .bo-card-credential{min-height:44px}}
+/* Account details dialog uses the same restraint and readable identities. */
+.bo-client-account-dialog .ai-side{border-color:var(--border-strong);padding:16px;box-shadow:0 3px 12px #0002}
+.bo-client-account-dialog .ai-who{align-items:flex-start}
+.bo-client-account-dialog .ai-av{display:none}
+.bo-client-account-dialog .ai-who-t{width:100%}
+.bo-client-account-dialog .ai-email{white-space:normal;overflow-wrap:anywhere;font-size:17px;font-weight:650}
+.bo-client-account-dialog .ai-sub-note{white-space:normal;overflow-wrap:anywhere;font-size:11px;line-height:1.5;margin-top:5px;color:var(--text-2)}
+.bo-client-account-dialog .ai-qr-wrap canvas{width:112px;height:112px}
+.bo-client-account-dialog .ai-kv .v.mono{white-space:normal;overflow-wrap:anywhere;word-break:break-all}
+.bo-client-account-dialog .ai-item{border-color:var(--border-strong)}
+
+.clients-page .bo-tconn{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:6px 12px}
+.clients-page .bo-tconn-id{flex:0 1 auto}
+.clients-page .bo-tconn-cred{flex:0 1 auto;max-width:100%}
+.clients-page .bo-tcred:not(.is-login){max-width:290px}
+.clients-page .bo-tconn-actions{flex:0 0 auto}
+.clients-page .bo-users-table .bo-lg-name{word-break:normal;overflow-wrap:anywhere}
+@media(min-width:1601px){.clients-page .bo-tconn-actions{margin-inline-start:6px}}
+@media(max-width:420px){.clients-page .bo-card-credential.is-login{flex-basis:100%}}
+
+.clients-page .bo-origin-meta{display:grid;gap:4px;min-width:0}
+.clients-page .bo-origin-bot{font-size:11px;color:var(--cl-secondary);display:flex;align-items:center;gap:5px;font-weight:600;overflow-wrap:anywhere}
+.clients-page .bo-origin-bot.known{color:var(--info)}
+.clients-page .bo-origin-note{color:var(--cl-secondary);font-size:10px;line-height:1.4;overflow-wrap:anywhere}
+.clients-page .bo-origin-filter{min-width:145px;max-width:100%}
+
+/* Equal-height grid rows; keep action bars aligned without clipping memberships. */
+.clients-page .bo-client-card-grid>.bo-client-card{align-self:stretch}
+.clients-page .bo-client-card>.bo-account-actions{margin-top:auto}
+.clients-page .bo-client-card>.bo-origin-meta{min-width:0}
+.clients-page .bo-client-card .bo-origin-note{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.4em}
+.clients-page .bo-card-quota-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:18px}
+.clients-page .bo-card-quota-head .bo-card-section-label{flex:none}
+.clients-page .bo-quota-limit{font-size:10px;line-height:1.4;color:var(--cl-secondary);font-variant-numeric:tabular-nums;text-align:end;min-width:0}
+.clients-page .bo-quota-limit.is-active{font-weight:650;color:var(--warn);background:var(--warn-weak);border-radius:4px;padding:2px 5px}

@@ -3,7 +3,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const src = fs.readFileSync('web/html/clients.html','utf8');
 const css = fs.readFileSync('web/assets/css/components.css','utf8');
-const card = src.split('<article v-for="row in clients"')[1].split('</article>')[0];
+const definition = name => {
+  const match=src.match(new RegExp('{{ define "'+name+'" }}([\\s\\S]*?){{ end }}'));
+  assert(match,name);
+  return match[1];
+};
+const card = src.split('<article v-for="row in clients"')[1].split('</article>')[0]
+  + definition('component/clientUsageV2') + definition('component/clientMembershipV2') + definition('component/clientAccountActionsV2');
+const table = definition('component/clientTableUsageV3') + definition('component/clientTableMembershipV3');
+assert(table.includes('bo-tconn') && !table.includes('bo-card-membership'));
+assert(table.includes('cardUDPEnabled(row,record)'));
+assert(card.includes('bo-card-quota-head') && card.includes('bo-quota-limit'));
+assert(card.includes('row.originBot') && card.includes('row.comment'));
+assert(card.includes('[[ cred.value ]]') && table.includes('[[ cred.value ]]'));
 assert(!card.includes('expandedRowKeys'));
 assert(!card.includes('clientsSecondaryActions'));
 assert(!card.includes('exportTxt') && !card.includes('exportPdf'));
@@ -11,7 +23,7 @@ assert(card.includes("rowAction('reset',row)") && card.includes("rowAction('dele
 assert(card.includes('accountInbounds(row)') && card.includes('missingCardMemberships(row)'));
 assert(card.includes('cardUDPEnabled(row,record)'));
 assert(card.includes('effectiveSpeedDownBps') && card.includes('speedLimitPendingAfter'));
-assert(css.includes('bo-client-card-grid { align-items:start'));
+assert(css.includes('gap:18px;align-items:stretch') && css.includes('.bo-client-card>.bo-account-actions{margin-top:auto}'));
 const methods = src.slice(src.indexOf('      cardConnectionClass(row)'),src.indexOf('      selectCard(row,checked)'));
 const obj = Function('return ({'+methods+'})')();
 assert.equal(obj.trafficPart({up:20,down:30,totalGB:100},'down'),30);
