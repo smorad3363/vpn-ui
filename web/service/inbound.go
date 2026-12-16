@@ -2576,7 +2576,7 @@ func (s *InboundService) DelInboundClient(inboundId int, clientId string) (bool,
 		logger.Error("Error in delete client IPs")
 		return false, err
 	}
-	needRestart := false
+	needRestart := hasDerivedXrayInbound(oldInbound.Protocol) && oldInbound.Protocol != model.L2TP && oldInbound.Protocol != model.OPENVPN
 
 	if len(email) > 0 {
 		// Read into a slice, not First. A missing row is not an error here, it is "no
@@ -2607,7 +2607,7 @@ func (s *InboundService) DelInboundClient(inboundId int, clientId string) (bool,
 				return false, err
 			}
 		}
-		if needApiDel && notDepleted {
+		if needApiDel && notDepleted && !hasDerivedXrayInbound(oldInbound.Protocol) {
 			s.xrayApi.Init(p.GetAPIPort())
 			err1 := s.xrayApi.RemoveUser(oldInbound.Tag, email)
 			if err1 == nil {
@@ -3813,7 +3813,7 @@ func (s *InboundService) autoRenewClients(tx *gorm.DB) (bool, int64, error) {
 				continue
 			}
 			c["expiryTime"] = newExpiryTime
-			if wasDisabled[accountKey(email)] {
+			if wasDisabled[accountKey(email)] && !sharedAccountManaged(inbounds[inbound_index].Protocol) {
 				// One entry per MEMBERSHIP: the account has to be re-added to
 				// every inbound tag it serves on, not just to one of them.
 				clientsToAdd = append(clientsToAdd,
@@ -3856,7 +3856,7 @@ func (s *InboundService) autoRenewClients(tx *gorm.DB) (bool, int64, error) {
 			return false, 0, err
 		}
 	}
-	if p != nil {
+	if p != nil && len(clientsToAdd) > 0 {
 		err1 = s.xrayApi.Init(p.GetAPIPort())
 		if err1 != nil {
 			return true, int64(len(traffics)), nil
@@ -3948,6 +3948,10 @@ func (s *InboundService) disableInvalidClients(tx *gorm.DB) (bool, int64, []stri
 			}
 			if result.Protocol == "openvpn" {
 				ovpnDisabledEmails = append(ovpnDisabledEmails, result.Email)
+				continue
+			}
+			// Derived inbounds have their own account enforcement sweeps.
+			if result.Protocol == "mtproto" || result.Protocol == "ssh" {
 				continue
 			}
 			err1 := s.xrayApi.RemoveUser(result.Tag, result.Email)
@@ -4830,7 +4834,7 @@ func (s *InboundService) ResetClientTraffic(id int, clientEmail string) (bool, e
 			return false, err
 		}
 		for _, client := range clients {
-			if client.Email == clientEmail && client.Enable {
+			if client.Email == clientEmail && client.Enable && !sharedAccountManaged(inbound.Protocol) {
 				s.xrayApi.Init(p.GetAPIPort())
 				cipher := ""
 				if string(inbound.Protocol) == "shadowsocks" {
@@ -5916,7 +5920,7 @@ func (s *InboundService) DelInboundClientByEmail(inboundId int, email string) (b
 		return false, err
 	}
 
-	needRestart := false
+	needRestart := hasDerivedXrayInbound(oldInbound.Protocol) && oldInbound.Protocol != model.L2TP && oldInbound.Protocol != model.OPENVPN
 
 	// remove stats too
 	if len(storedEmail) > 0 {
@@ -5940,7 +5944,7 @@ func (s *InboundService) DelInboundClientByEmail(inboundId int, email string) (b
 			}
 		}
 
-		if needApiDel {
+		if needApiDel && !hasDerivedXrayInbound(oldInbound.Protocol) {
 			s.xrayApi.Init(p.GetAPIPort())
 			if err1 := s.xrayApi.RemoveUser(oldInbound.Tag, storedEmail); err1 == nil {
 				logger.Debug("Client deleted by api:", storedEmail)
@@ -5962,4 +5966,9 @@ func (s *InboundService) DelInboundClientByEmail(inboundId int, email string) (b
 	}
 	dropMembershipAfterDelete(db, inboundId, storedEmail)
 	return needRestart, nil
+}
+
+// These protocols enforce account access outside the native Xray inbound.
+func sharedAccountManaged(proto model.Protocol) bool {
+	return proto == model.OPENVPN || proto == model.L2TP || proto == model.MTPROTO || proto == model.SSH
 }

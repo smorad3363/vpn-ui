@@ -860,6 +860,12 @@ func (s *XrayService) RestartXray(isForce bool) error {
 			logger.Debug("It does not need to restart Xray")
 			return nil
 		}
+		if !isForce && !p.GetConfig().Equals(xrayConfig) {
+			if applied, err := s.trySharedCoreUpdate(xrayConfig); applied {
+				return err
+			}
+		}
+		logger.Infof("Xray full process restart (force=%t): non-live configuration change or explicit restart request", isForce)
 		p.Stop()
 	}
 

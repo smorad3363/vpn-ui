@@ -4,6 +4,8 @@ import (
 	"context"
 	goerrors "errors"
 	"io"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/xtls/xray-core/common"
@@ -18,10 +20,10 @@ import (
 	"github.com/xtls/xray-core/features/policy"
 	"github.com/xtls/xray-core/features/routing"
 	"github.com/xtls/xray-core/proxy"
-	"github.com/xtls/xray-core/proxy/http"
 	"github.com/xtls/xray-core/transport"
 	"github.com/xtls/xray-core/transport/internet/stat"
 	"github.com/xtls/xray-core/transport/internet/udp"
+	"google.golang.org/protobuf/proto"
 )
 
 // Server is a SOCKS 5 proxy server
@@ -30,7 +32,9 @@ type Server struct {
 	policyManager policy.Manager
 	cone          bool
 	udpFilter     *UDPFilter
-	httpServer    *http.Server
+	authMu        sync.Mutex
+	auth          atomic.Pointer[authSnapshot]
+	authContext   context.Context
 }
 
 // NewServer creates a new Server object.
@@ -41,14 +45,13 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
 		policyManager: v.GetFeature(policy.ManagerType()).(policy.Manager),
 		cone:          ctx.Value("cone").(bool),
 	}
-	httpConfig := &http.ServerConfig{
-		UserLevel: config.UserLevel,
-	}
+	s.authContext = ctx
 	if config.AuthType == AuthType_PASSWORD {
-		httpConfig.Accounts = config.Accounts
-		s.udpFilter = new(UDPFilter) // We only use this when auth is enabled
+		s.udpFilter = new(UDPFilter)
 	}
-	s.httpServer, _ = http.NewServer(ctx, httpConfig)
+	if err := s.publishAuth(proto.Clone(config).(*ServerConfig)); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -91,7 +94,11 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 		}
 		if firstbyte[0] != 5 && firstbyte[0] != 4 { // Check if it is Socks5/4/4a
 			errors.LogDebug(ctx, "Not Socks request, try to parse as HTTP request")
-			return s.httpServer.ProcessWithFirstbyte(ctx, network, conn, dispatcher, firstbyte...)
+			snapshot := s.auth.Load()
+			if snapshot.config.AuthType == AuthType_PASSWORD && len(snapshot.config.Accounts) == 0 {
+				return errors.New("no authorized SOCKS accounts")
+			}
+			return snapshot.http.ProcessWithFirstbyte(ctx, network, conn, dispatcher, firstbyte...)
 		}
 		return s.processTCP(ctx, conn, dispatcher, firstbyte)
 	case net.Network_UDP:
@@ -113,7 +120,7 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 	}
 
 	svrSession := &ServerSession{
-		config:       s.config,
+		config:       s.auth.Load().config,
 		address:      inbound.Gateway.Address,
 		port:         inbound.Gateway.Port,
 		localAddress: net.IPAddress(conn.LocalAddr().(*net.TCPAddr).IP),
