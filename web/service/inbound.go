@@ -5556,7 +5556,7 @@ func (s *InboundService) MigrateDB() {
 // address survives a delete somewhere earlier in the list.
 //
 // Must run before the servers start, so no allocator can read a half-stamped inbound (see
-// the call in runWebServer). Idempotent: an account that already has a slot is left alone.
+// the call in runWebServer). Idempotent: unique allocations are left alone.
 func (s *InboundService) MigrationAccountSlots() {
 	db := database.GetDB()
 	var inbounds []*model.Inbound
@@ -5575,22 +5575,7 @@ func (s *InboundService) MigrationAccountSlots() {
 		if !ok {
 			continue
 		}
-		changed := false
-		for i := range clients {
-			c, ok := clients[i].(map[string]any)
-			if !ok {
-				continue
-			}
-			if v, has := c["slot"]; has {
-				if f, ok := v.(float64); ok && f >= 0 {
-					continue
-				}
-			}
-			c["slot"] = i // exactly the address it is on now
-			clients[i] = c
-			changed = true
-		}
-		if !changed {
+		if !repairPoolSlots(clients) {
 			continue
 		}
 		settings["clients"] = clients
@@ -5598,8 +5583,62 @@ func (s *InboundService) MigrationAccountSlots() {
 		if err != nil {
 			continue
 		}
-		if err := db.Model(model.Inbound{}).Where("id = ?", inbound.Id).
-			Update("settings", string(modified)).Error; err != nil {
+		// Update both representations atomically. An existing normalized membership
+		// otherwise projects its stale slot back into settings on the next edit.
+		err = db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Model(model.Inbound{}).Where("id = ?", inbound.Id).
+				Update("settings", string(modified)).Error; err != nil {
+				return err
+			}
+			if !tx.Migrator().HasTable(&model.AccountInbound{}) || !tx.Migrator().HasTable(&model.Account{}) {
+				return nil
+			}
+			for i, item := range clients {
+				c, ok := item.(map[string]any)
+				if !ok {
+					continue
+				}
+				email, _ := c["email"].(string)
+				if accountKey(email) == "" {
+					continue
+				}
+				var account model.Account
+				if err := tx.Where("lower(trim(email)) = ?", accountKey(email)).First(&account).Error; err != nil {
+					if err == gorm.ErrRecordNotFound {
+						continue
+					}
+					return err
+				}
+				var membership model.AccountInbound
+				if err := tx.Where("account_id = ? AND inbound_id = ?", account.Id, inbound.Id).First(&membership).Error; err != nil {
+					if err == gorm.ErrRecordNotFound {
+						continue
+					}
+					return err
+				}
+				slot := entrySlotOr(c, i)
+				extra := map[string]any{}
+				if membership.Extra != "" {
+					if err := json.Unmarshal([]byte(membership.Extra), &extra); err != nil {
+						return err
+					}
+				}
+				if extra == nil {
+					extra = map[string]any{}
+				}
+				extra["slot"] = slot
+				blob, err := json.Marshal(extra)
+				if err != nil {
+					return err
+				}
+				if err := tx.Model(&model.AccountInbound{}).Where("account_id = ? AND inbound_id = ?", account.Id, inbound.Id).
+					Updates(map[string]any{"slot": slot, "extra": string(blob)}).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
 			logger.Warningf("MigrationAccountSlots - inbound %d: %v", inbound.Id, err)
 		}
 	}

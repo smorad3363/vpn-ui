@@ -248,3 +248,44 @@ func TestDecodeHighestSlot(t *testing.T) {
 		t.Fatalf("empty settings: got %d, want -1", got)
 	}
 }
+
+// All pooled protocols must reject a caller-supplied slot already owned by
+// another account. A whole-inbound save must keep the original owner's slot.
+func TestPoolSlotCollisionAcrossProtocols(t *testing.T) {
+	for _, proto := range slotPoolProtocols {
+		t.Run(proto, func(t *testing.T) {
+			existing := []model.Client{{Email: "old@t", Slot: slotPtr(0)}, {Email: "other@t", Slot: slotPtr(1)}}
+			clients := []any{
+				map[string]any{"email": "new@t", "slot": float64(0)},
+				map[string]any{"email": "old@t", "slot": float64(1)},
+				map[string]any{"email": "another@t", "slot": float64(0)},
+			}
+			assignSlotsToClientMaps(model.Protocol(proto), existing, clients)
+			for i, want := range []int{2, 0, 3} {
+				if got := clients[i].(map[string]any)["slot"]; got != want {
+					t.Fatalf("client %d slot=%v want %d", i, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestRepairPoolSlotsPreservesUniqueAddresses(t *testing.T) {
+	clients := []any{
+		map[string]any{"slot": float64(0)},
+		map[string]any{"slot": float64(0)},
+		map[string]any{"slot": float64(2)},
+		map[string]any{"slot": float64(0)},
+	}
+	if !repairPoolSlots(clients) {
+		t.Fatal("expected repair")
+	}
+	for i, want := range []int{0, 1, 2, 3} {
+		if got := entrySlotOr(clients[i].(map[string]any), i); got != want {
+			t.Fatalf("client %d slot=%d want %d", i, got, want)
+		}
+	}
+	if repairPoolSlots(clients) {
+		t.Fatal("repair must be idempotent")
+	}
+}

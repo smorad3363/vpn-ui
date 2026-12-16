@@ -1340,6 +1340,12 @@ func (s *RadiusService) getClientIP(protocol string, inboundId int, username, st
 	if clientIndex < 0 {
 		return nil, false
 	}
+	for i, c := range settings.Clients {
+		if i != clientIndex && slotOr(c.Slot, i) == accountSlot {
+			logger.Warningf("RADIUS: refusing duplicate address-pool slot inbound=%d slot=%d", inbound.Id, accountSlot)
+			return nil, true
+		}
+	}
 
 	ranges := settings.IpRanges
 	if len(ranges) == 0 && settings.IpRange != "" {
@@ -1418,6 +1424,19 @@ func (s *RadiusService) allocateBlockIP(inboundId, accountSlot int, blockIPs []s
 	isBlockIP := make(map[string]bool, len(blockIPs))
 	for _, ip := range blockIPs {
 		isBlockIP[ip] = true
+	}
+
+	// Never reclaim or evict another account's live session, even if a corrupt
+	// slot or overlapping pool made its IP appear inside this account's block.
+	for _, sess := range s.sessions {
+		if sess == nil || !isBlockIP[sess.ip] {
+			continue
+		}
+		if accountKey(sess.email) != accountKey(email) || sess.protocol != protocol ||
+			(sess.inboundId != 0 && sess.inboundId != inboundId) {
+			logger.Warningf("RADIUS: refusing conflicting address-pool ownership ip=%s inbound=%d proto=%s", sess.ip, inboundId, protocol)
+			return nil, true
+		}
 	}
 
 	// Device key: (protocol, inbound, account, Calling-Station-Id, NAS-Port). The

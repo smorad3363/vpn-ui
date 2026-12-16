@@ -957,10 +957,9 @@ func slotPoolProtocol(p model.Protocol) bool {
 // splice what the caller posted verbatim; normalizing through model.Client would drop any
 // field that struct does not know about.
 //
-// A client that already carries a slot keeps it. One whose email matches an existing
-// account inherits that account's slot, which is what makes a whole-inbound save (the form
-// posts every client) preserve addresses instead of re-deriving them from order. Anything
-// else takes the lowest slot no existing account and no earlier client in the batch holds.
+// A stored account owns its slot, even if a form or API payload sends a different one.
+// A carried slot for a new account is accepted only when it is unoccupied. Conflicts
+// take the lowest free slot; the first stored owner keeps a duplicate legacy slot.
 func assignSlotsToClientMaps(protocol model.Protocol, existing []model.Client, clients []any) {
 	if !slotPoolProtocol(protocol) {
 		return
@@ -969,11 +968,14 @@ func assignSlotsToClientMaps(protocol model.Protocol, existing []model.Client, c
 	byEmail := make(map[string]int, len(existing))
 	for i := range existing {
 		slot := slotOr(existing[i].Slot, i)
-		used[slot] = true
-		if e := accountKey(existing[i].Email); e != "" {
-			byEmail[e] = slot
+		if !used[slot] {
+			if e := accountKey(existing[i].Email); e != "" {
+				byEmail[e] = slot
+			}
 		}
+		used[slot] = true
 	}
+	claimed := map[int]bool{}
 	nextFree := func() int {
 		for slot := 0; ; slot++ {
 			if !used[slot] {
@@ -988,23 +990,54 @@ func assignSlotsToClientMaps(protocol model.Protocol, existing []model.Client, c
 		if !ok {
 			continue
 		}
-		if v, has := c["slot"]; has {
-			if f, ok := v.(float64); ok && f >= 0 {
-				used[int(f)] = true
-				continue
-			}
-		}
 		slot := -1
-		if e, _ := c["email"].(string); accountKey(e) != "" {
-			if s, found := byEmail[accountKey(e)]; found {
-				slot, used[s] = s, true
-			}
+		e, _ := c["email"].(string)
+		if s, found := byEmail[accountKey(e)]; found && !claimed[s] {
+			slot = s
+		} else if f, ok := c["slot"].(float64); ok && f >= 0 && float64(int(f)) == f && !used[int(f)] {
+			slot = int(f)
+			used[slot] = true
 		}
 		if slot < 0 {
 			slot = nextFree()
 		}
-		c["slot"] = slot
+		claimed[slot] = true
+		if f, ok := c["slot"].(float64); !ok || f != float64(slot) {
+			c["slot"] = slot
+		}
 	}
+}
+
+// repairPoolSlots stamps missing slots and resolves duplicates without moving
+// any unique existing allocation. Reserve all original slots before assigning
+// replacements, so a collision cannot steal a later account's valid address.
+func repairPoolSlots(clients []any) bool {
+	reserved := map[int]bool{}
+	for i, item := range clients {
+		if c, ok := item.(map[string]any); ok {
+			reserved[entrySlotOr(c, i)] = true
+		}
+	}
+	seen := map[int]bool{}
+	changed := false
+	for i, item := range clients {
+		c, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		slot := entrySlotOr(c, i)
+		if seen[slot] {
+			for slot = 0; reserved[slot]; slot++ {
+			}
+			reserved[slot] = true
+		}
+		seen[slot] = true
+		if f, ok := c["slot"].(float64); !ok || f != float64(slot) {
+			c["slot"] = float64(slot)
+			changed = true
+		}
+	}
+	return changed
 }
 
 // accountKey normalizes an email for slot lookups the same way account identity is compared

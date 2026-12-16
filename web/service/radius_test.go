@@ -167,7 +167,7 @@ func TestAllocateBlockIPOpenconnectAcceptEvict(t *testing.T) {
 	s := &RadiusService{
 		sessions: map[string]*radiusSession{
 			ocSessionKey("10.4.1.2"): {email: "alice@t", ip: "10.4.1.2", protocol: "openconnect", started: base.Add(-30 * time.Minute)},
-			ocSessionKey("10.4.1.3"): {email: "bob@t", ip: "10.4.1.3", protocol: "openconnect", started: base.Add(-10 * time.Minute)},
+			ocSessionKey("10.4.1.3"): {email: "alice@t", ip: "10.4.1.3", protocol: "openconnect", started: base.Add(-10 * time.Minute)},
 		},
 		pending: map[string]time.Time{},
 		// Both devices are genuinely connected — stub the ocserv liveness probe so the
@@ -177,18 +177,18 @@ func TestAllocateBlockIPOpenconnectAcceptEvict(t *testing.T) {
 	blockIPs := []string{"10.4.1.2", "10.4.1.3"}
 
 	// Third device on the same account, new station, strategy=accept -> evict oldest (.2).
-	ip, deny := s.allocateBlockIP(0, 0, blockIPs, "openconnect", "accept", "203.0.113.9", 0, "carol@t")
+	ip, deny := s.allocateBlockIP(0, 0, blockIPs, "openconnect", "accept", "203.0.113.9", 0, "alice@t")
 	if deny || ip == nil || ip.String() != "10.4.1.2" {
 		t.Fatalf("oc device 3 (accept): got ip=%v deny=%v want 10.4.1.2/false (reuse evicted oldest)", ip, deny)
 	}
 	if len(s.sessions) != 2 {
 		t.Fatalf("after evict: %d sessions want 2 (oldest replaced, not added)", len(s.sessions))
 	}
-	if got := s.sessions[ocSessionKey("10.4.1.2")]; got == nil || got.email != "carol@t" {
-		t.Fatalf("evicted IP 10.4.1.2 should now belong to carol@t, got %+v", got)
+	if got := s.sessions[ocSessionKey("10.4.1.2")]; got == nil || got.email != "alice@t" {
+		t.Fatalf("evicted IP 10.4.1.2 should now belong to alice@t, got %+v", got)
 	}
-	if got := s.sessions[ocSessionKey("10.4.1.3")]; got == nil || got.email != "bob@t" {
-		t.Fatalf("device 2 (bob@t) on 10.4.1.3 must be untouched, got %+v", got)
+	if got := s.sessions[ocSessionKey("10.4.1.3")]; got == nil || got.email != "alice@t" {
+		t.Fatalf("device 2 (alice@t) on 10.4.1.3 must be untouched, got %+v", got)
 	}
 }
 
@@ -204,4 +204,19 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+// A duplicate pool address must never disconnect or reassign a foreign session.
+func TestAllocateBlockIPRejectsForeignOwner(t *testing.T) {
+	for _, proto := range []string{"l2tp", "pptp", "sstp", "ikev2", "openconnect"} {
+		t.Run(proto, func(t *testing.T) {
+			ip := "10.0.5.7"
+			victim := &radiusSession{email: "alice@t", ip: ip, protocol: proto, inboundId: 4, started: time.Now()}
+			s := &RadiusService{sessions: map[string]*radiusSession{"victim": victim}}
+			got, deny := s.allocateBlockIP(4, 0, []string{ip}, proto, "accept", "203.0.113.1", 1, "bob@t")
+			if got != nil || !deny || s.sessions["victim"] != victim {
+				t.Fatalf("foreign session changed: ip=%v deny=%v", got, deny)
+			}
+		})
+	}
 }
