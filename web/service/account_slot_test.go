@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
@@ -287,5 +288,52 @@ func TestRepairPoolSlotsPreservesUniqueAddresses(t *testing.T) {
 	}
 	if repairPoolSlots(clients) {
 		t.Fatal("repair must be idempotent")
+	}
+}
+
+func TestMigrationRepairsPoolSlotsInBothRepresentations(t *testing.T) {
+	newAccountsDB(t)
+	svc := &InboundService{}
+	in := seedInboundWithClients(t, model.L2TP, 41203, []map[string]any{
+		{"id": "a", "email": "a@t", "password": "p", "slot": float64(0)},
+		{"id": "b", "email": "b@t", "password": "p", "slot": float64(0)},
+		{"id": "c", "email": "c@t", "password": "p", "slot": float64(2)},
+	})
+	db := database.GetDB()
+	for i, email := range []string{"a@t", "b@t", "c@t"} {
+		a := model.Account{Email: email}
+		if err := db.Create(&a).Error; err != nil {
+			t.Fatal(err)
+		}
+		m := model.AccountInbound{AccountId: a.Id, InboundId: in.Id, Slot: slotPtr([]int{0, 0, 2}[i]), Up: 17}
+		if err := db.Create(&m).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc.MigrationAccountSlots()
+	svc.EnsurePoolSlotIndex()
+	got := readClients(t, in.Id)
+	for i, email := range []string{"a@t", "b@t", "c@t"} {
+		if got[i]["slot"] != float64(i) {
+			t.Fatalf("settings %s slot=%v", email, got[i]["slot"])
+		}
+		var a model.Account
+		var m model.AccountInbound
+		if err := db.Where("email = ?", email).First(&a).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Where("account_id = ? AND inbound_id = ?", a.Id, in.Id).First(&m).Error; err != nil {
+			t.Fatal(err)
+		}
+		if m.Slot == nil || *m.Slot != i || m.Up != 17 {
+			t.Fatalf("membership %s changed incorrectly: %+v", email, m)
+		}
+	}
+	var a model.Account
+	if err := db.Where("email = ?", "b@t").First(&a).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.AccountInbound{}).Where("account_id = ? AND inbound_id = ?", a.Id, in.Id).Update("slot", 0).Error; err == nil {
+		t.Fatal("database accepted duplicate slot")
 	}
 }

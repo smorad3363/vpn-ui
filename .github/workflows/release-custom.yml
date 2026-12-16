@@ -267,3 +267,33 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title "$TAG" --notes "Experimental OpenVPN/L2TP/MTProto shared-core fix. Built and verified from $GITHUB_SHA. Not promoted to main."
+
+  publish-pool-slot-test:
+    if: github.event_name == 'pull_request' && github.head_ref == 'fix/vpn-pool-slot-collision' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: stargate-ui-amd64
+          path: build/out
+      - name: Publish isolated verified slot-fix prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$HEAD_SHA^{tree}")" = "$(git rev-parse HEAD^{tree})"
+          TAG="v$(tr -d '[:space:]' < config/version)-slot-test-${HEAD_SHA:0:12}"
+          test -s build/out/stargate-ui-amd64
+          (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Test release already exists; refusing to replace assets."
+            exit 1
+          fi
+          gh release create "$TAG" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$HEAD_SHA" --prerelease --latest=false --title "$TAG" --notes "Isolated VPN address-pool slot collision fix; verified by CI. Not promoted to main."

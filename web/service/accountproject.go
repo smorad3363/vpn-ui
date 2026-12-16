@@ -332,6 +332,24 @@ func projectAccountOntoInbound(inbound *model.Inbound, account *model.Account, m
 		list = append(list, fresh)
 	}
 
+	if slotPoolProtocol(inbound.Protocol) {
+		seen := map[int]bool{}
+		for i, item := range list {
+			c, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			// Rendered memberships have a Go int rather than a decoded float64.
+			slot := entrySlotOr(c, i)
+			if v, ok := c["slot"].(int); ok && v >= 0 {
+				slot = v
+			}
+			if seen[slot] {
+				return "", common.NewErrorf("inbound %d has duplicate address-pool slot %d", inbound.Id, slot)
+			}
+			seen[slot] = true
+		}
+	}
 	root["clients"] = list
 	out, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
@@ -448,12 +466,18 @@ func (s *AccountService) SyncInboundAccounts(tx *gorm.DB, inboundId int) error {
 
 	if slotPoolProtocol(inbound.Protocol) {
 		seen := map[int]bool{}
+		want := map[string]int{}
 		for i, entry := range clients {
 			slot := entrySlotOr(entry, i)
 			if seen[slot] {
 				return common.NewErrorf("inbound %d has duplicate address-pool slot %d", inbound.Id, slot)
 			}
 			seen[slot] = true
+			email, _ := entry["email"].(string)
+			want[accountKey(email)] = slot
+		}
+		if err := clearChangedPoolSlots(tx, inbound.Id, want); err != nil {
+			return err
 		}
 	}
 	present := map[int]bool{}
@@ -492,6 +516,34 @@ func (s *AccountService) SyncInboundAccounts(tx *gorm.DB, inboundId int) error {
 		dropped = append(dropped, membership.AccountId)
 	}
 	return s.pruneOrphanAccounts(tx, dropped)
+}
+
+// clearChangedPoolSlots releases only memberships that will move or be removed
+// in the same transaction. This permits an atomic replacement or slot swap
+// without a transient conflict with the unique index. Other columns are untouched.
+func clearChangedPoolSlots(tx *gorm.DB, inboundId int, want map[string]int) error {
+	var rows []struct {
+		AccountId int
+		Email     string
+		Slot      int
+	}
+	if err := tx.Table("account_inbounds AS m").
+		Select("m.account_id, COALESCE(a.email, '') AS email, m.slot").
+		Joins("LEFT JOIN accounts AS a ON a.id = m.account_id").
+		Where("m.inbound_id = ? AND m.slot IS NOT NULL", inboundId).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if slot, ok := want[accountKey(row.Email)]; ok && slot == row.Slot {
+			continue
+		}
+		if err := tx.Model(&model.AccountInbound{}).
+			Where("account_id = ? AND inbound_id = ?", row.AccountId, inboundId).
+			Update("slot", nil).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // upsertAccountFromEntry creates or refreshes the account a client entry belongs
