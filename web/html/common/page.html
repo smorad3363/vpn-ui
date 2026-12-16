@@ -218,7 +218,17 @@
 
 <dialog id="panel-alerts" aria-labelledby="panel-alert-title"
     data-api="{{ .base_path }}panel/sales" data-telegram="{{ .base_path }}panel/settings?tab=telegram"
-    data-title='{{ i18n "sales.alerts" }}'
+    data-title='{{ i18n "sales.alerts" }}' data-clients="{{ .base_path }}panel/clients"
+    data-delivery-title='{{ i18n "sales.deliveryAlertTitle" }}'
+    data-account='{{ i18n "sales.account" }}' data-bot='{{ i18n "sales.deliveryAlertBot" }}'
+    data-recipient='{{ i18n "sales.telegramId" }}' data-domain='{{ i18n "sales.domain" }}'
+    data-inbound='{{ i18n "sales.deliveryAlertInbound" }}' data-attempts='{{ i18n "sales.deliveryAlertAttempts" }}'
+    data-job='{{ i18n "sales.deliveryAlertJob" }}' data-status='{{ i18n "sales.deliveryAlertStatus" }}'
+    data-view-account='{{ i18n "sales.deliveryAlertViewAccount" }}' data-retry='{{ i18n "sales.retry" }}'
+    data-confirm-retry='{{ i18n "sales.deliveryAlertConfirmRetry" }}'
+    data-retry-queued='{{ i18n "sales.deliveryAlertRetryQueued" }}'
+    data-reason='{{ i18n "sales.reason" }}' data-chat-not-found='{{ i18n "sales.deliveryAlertChatNotFound" }}'
+    data-unknown='{{ i18n "sales.deliveryAlertUnknown" }}'
     data-seen='{{ i18n "sales.seen" }}' data-empty='{{ i18n "sales.alertsEmptyUnread" }}' data-archive-empty='{{ i18n "sales.alertsEmptyArchive" }}' data-error='{{ i18n "sales.alertsError" }}' data-remaining='{{ i18n "sales.remaining" }}'>
   <header>
     <div class="panel-alert-heading"><h2 id="panel-alert-title">{{ i18n "sales.alerts" }}</h2><button id="panel-alert-close" type="button" class="ant-btn">{{ i18n "close" }} <span aria-hidden="true">×</span></button></div>

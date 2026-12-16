@@ -29,3 +29,25 @@
 .panel-alert-row-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 #panel-alert-pages{border-top:1px solid var(--border);padding-top:10px;font-size:12px;color:var(--text-2)}
 @media(max-width:700px){.panel-alert-tabs .ant-btn,#panel-alert-mark-all,#panel-alert-pages .ant-btn{min-height:44px}}
+
+/* Delivery alerts: compact summary; expand for verified job details. */
+#panel-alerts{width:min(590px,calc(100vw - 24px))}
+.panel-alert-row.panel-delivery-alert{border:1px solid var(--border-strong);border-inline-start:3px solid #ce3e54;border-radius:10px;padding:12px;gap:8px}
+.panel-delivery-alert details[open]{margin-bottom:4px}
+.panel-delivery-alert:has(details[open]){border-color:var(--error)}
+.panel-delivery-alert summary{cursor:pointer;list-style:none;position:relative;padding-inline-end:18px;display:grid;gap:5px}
+.panel-delivery-alert summary::-webkit-details-marker{display:none}
+.panel-delivery-alert summary::after{content:"⌄";position:absolute;inset-inline-end:0;top:3px;color:var(--text-2)}
+.panel-delivery-alert details[open] summary::after{content:"⌃"}
+.panel-delivery-title{color:var(--error);font-weight:650;font-size:14px}
+.panel-delivery-summary{font-size:12px;color:var(--text-2);overflow-wrap:anywhere;text-align:start}
+.panel-delivery-body{display:grid;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.panel-delivery-reason{font-weight:600;overflow-wrap:anywhere;margin:0;font-size:13px}
+.panel-delivery-hint{margin:0;color:var(--text-2);font-size:12px}
+.panel-delivery-body dl{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:8px 12px;margin:0;font-size:12px}
+.panel-delivery-body dt{color:var(--text-2)}
+.panel-delivery-body dd{margin:0;text-align:start;font-weight:600;overflow-wrap:anywhere;user-select:text}
+.panel-delivery-actions{justify-content:flex-end}
+.panel-delivery-actions a.ant-btn{display:inline-flex;align-items:center;color:var(--accent);border-color:var(--accent)}
+.panel-delivery-actions .panel-delivery-retry{color:#27966b;border-color:#27966b}
+@media(max-width:700px){#panel-alerts{width:calc(100vw - 16px)}.panel-delivery-actions .ant-btn{min-height:44px}}

@@ -702,6 +702,8 @@ func (s *OpenVpnService) writeClientBlocks(dir string, inbound *model.Inbound, s
 	// otherwise make the connect hook treat freed IPs as still taken.
 	if !preserveLeases {
 		os.RemoveAll(leaseDir)
+		// A full daemon regeneration drops all old sessions. Clear admission markers.
+		os.RemoveAll(filepath.Join(dir, "single-auth"))
 	}
 	_ = os.MkdirAll(leaseDir, 0755)
 
@@ -942,6 +944,7 @@ func (s *OpenVpnService) buildServerConfig(inbound *model.Inbound, settings *ope
 	b.WriteString("verify-client-cert none\n")
 	b.WriteString("username-as-common-name\n")
 	b.WriteString("script-security 3\n")
+	b.WriteString(fmt.Sprintf("setenv stargate_transport %s\n", proto))
 	b.WriteString(fmt.Sprintf("auth-user-pass-verify \"%s openvpn-auth %d\" via-file\n", binaryPath, id))
 	b.WriteString(fmt.Sprintf("client-connect \"%s openvpn-connect %d\"\n", binaryPath, id))
 	b.WriteString(fmt.Sprintf("client-disconnect \"%s openvpn-disconnect %d\"\n", binaryPath, id))
@@ -1398,6 +1401,9 @@ func (s *OpenVpnService) KillClient(inboundId int, username string) {
 
 // killClientViaMgmt sends a kill command to the OpenVPN management interface.
 func (s *OpenVpnService) killClientViaMgmt(sockPath, username string) {
+	if username == "" || ValidateVpnUsername(username) != nil {
+		return
+	}
 	conn, err := net.DialTimeout("unix", sockPath, 2*time.Second)
 	if err != nil {
 		return
@@ -1413,21 +1419,70 @@ func (s *OpenVpnService) killClientViaMgmt(sockPath, username string) {
 }
 
 // KillDisabledSessions kills active OpenVPN sessions for clients that are disabled.
+// Read only a complete, recent snapshot. An incomplete status write must never
+// become evidence that all accounts vanished.
+func openVpnEstablishedNames(path string, now time.Time) (map[string]bool, bool) {
+	before, err := os.Stat(path)
+	if err != nil || now.Sub(before.ModTime()) > 15*time.Second || before.Size() > 16<<20 {
+		return nil, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	after, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) || after.Size() != before.Size() {
+		return nil, false
+	}
+	if !strings.HasSuffix(strings.TrimSpace(string(data)), "\nEND") {
+		return nil, false
+	}
+	names := map[string]bool{}
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 5 || f[0] != "CLIENT_LIST" || (net.ParseIP(f[3]) == nil && net.ParseIP(f[4]) == nil) {
+			continue
+		}
+		if f[1] != "" && ValidateVpnUsername(f[1]) == nil {
+			names[f[1]] = true
+		}
+	}
+	return names, true
+}
+
 func (s *OpenVpnService) KillDisabledSessions() {
 	inbounds, err := s.GetOpenVpnInbounds()
 	if err != nil {
 		return
 	}
-	disabledEmails := s.getDisabledEmails()
-
+	var emails []string
+	if err := database.GetDB().Model(&xray.ClientTraffic{}).Where("enable = ?", false).Pluck("email", &emails).Error; err != nil {
+		return
+	}
+	disabled := map[string]bool{}
+	for _, email := range emails {
+		disabled[accountKey(email)] = true
+	}
 	for _, inbound := range inbounds {
 		settings, err := s.parseSettings(inbound)
 		if err != nil {
 			continue
 		}
+		allowed := map[string]bool{}
 		for _, client := range settings.Clients {
-			if !client.Enable || disabledEmails[client.Email] {
-				s.KillClient(inbound.Id, client.ID)
+			if inbound.Enable && client.Enable && !disabled[accountKey(client.Email)] {
+				allowed[client.ID] = true
+			}
+		}
+		for _, proto := range []string{"udp", "tcp"} {
+			names, ok := openVpnEstablishedNames(fmt.Sprintf("/var/run/openvpn/status-%d-%s.log", inbound.Id, proto), time.Now())
+			if !ok {
+				continue
+			}
+			for name := range names {
+				if !allowed[name] {
+					s.killClientViaMgmt(fmt.Sprintf("/var/run/openvpn/mgmt-%d-%s.sock", inbound.Id, proto), name)
+				}
 			}
 		}
 	}

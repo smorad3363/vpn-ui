@@ -1384,7 +1384,7 @@ func (a *InboundController) delInboundClient(c *gin.Context) {
 	} else if oldInbound != nil && oldInbound.Protocol == model.PPTP {
 		a.onPptpChanged()
 	} else if oldInbound != nil && oldInbound.Protocol == model.OPENVPN {
-		a.onOpenVpnChanged()
+		_ = a.onOpenVpnClientChanged()
 	} else if oldInbound != nil && oldInbound.Protocol == model.OPENCONNECT {
 		a.onOcservChanged()
 	} else if oldInbound != nil && oldInbound.Protocol == model.SSTP {
@@ -1398,9 +1398,9 @@ func (a *InboundController) delInboundClient(c *gin.Context) {
 	} else if oldInbound != nil && oldInbound.Protocol == model.GRE {
 		a.onGreChanged()
 	} else if oldInbound != nil && oldInbound.Protocol == model.MTPROTO {
-		a.onMtprotoChanged()
+		_ = a.onMtprotoClientChanged()
 	} else if oldInbound != nil && oldInbound.Protocol == model.SSH {
-		a.onSshChanged()
+		_ = a.onSshClientChanged()
 	} else if oldInbound != nil && oldInbound.Protocol == model.WireGuard {
 		// Xray-native, so it still wants the restart below, but its peers are built
 		// from key material that has to exist first.
@@ -2890,8 +2890,8 @@ func (a *InboundController) delInboundClientByEmail(c *gin.Context) {
 	a.refundDeletedClient(email, used, usedKnown)
 
 	jsonMsg(c, "Client deleted successfully", nil)
-	if needRestart {
-		a.xrayService.SetToNeedRestart()
+	if err := a.reconcileForInbounds([]int{inboundId}, needRestart); err != nil {
+		logger.Warning("client deletion reconcile:", err)
 	}
 }
 

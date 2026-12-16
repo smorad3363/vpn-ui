@@ -564,10 +564,7 @@ func (s *MtprotoService) GetSocksConfig(inbound *model.Inbound) *xray.InboundCon
 		return nil
 	}
 
-	// Xray's socks inbound has no AddUser API (unlike vless/vmess/trojan), so the
-	// account list is fixed at config time and a client add needs an Xray reload.
-	// mtprotoChanged already flags one unconditionally, so this costs nothing extra:
-	// telemt itself still hot-reloads and keeps every live client connection.
+	// The bundled core reconciles loopback SOCKS account lists live.
 	type socksAccount struct {
 		User string `json:"user"`
 		Pass string `json:"pass"`

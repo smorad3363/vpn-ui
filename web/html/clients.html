@@ -242,7 +242,7 @@
                         <span class="bo-lamp" :class="cardConnectionClass(row)"></span>
                       </a-tooltip>
                       <div class="bo-lg-names">
-                        <button type="button" class="bo-lg-name bo-client-name-link" @click="showAccountInfo(row)">[[ row.email ]]</button><div class="bo-client-state">[[ stateLabel(row) ]]</div><div class="bo-origin-meta"><span class="bo-origin-bot" :class="{'known': !!row.originBot}"><a-icon type="robot"></a-icon> [[ row.originBot ? '@'+row.originBot : 'Unknown' ]]</span><span v-if="row.comment" class="bo-origin-note">[[ row.comment ]]</span></div>
+                        <button type="button" class="bo-lg-name bo-client-name-link" @click="showAccountInfo(row)">[[ row.email ]]</button><div class="bo-client-state">[[ stateLabel(row) ]]</div><span v-if="row.openvpnReject" class="bo-ovpn-violation" :class="{'is-blocked': row.openvpnReject.blockedUntil > Date.now()}" :title="row.openvpnReject.blockedUntil > Date.now() ? 'OpenVPN login blocked until '+new Date(row.openvpnReject.blockedUntil).toLocaleString() : 'OpenVPN consecutive violations: '+row.openvpnReject.consecutive"><a-icon type="warning"></a-icon> [[ row.openvpnReject.blockedUntil > Date.now() ? 'Blocked' : 'Violation' ]] · [[ row.openvpnReject.total ]]</span><div class="bo-origin-meta"><span class="bo-origin-bot" :class="{'known': !!row.originBot}"><a-icon type="robot"></a-icon> [[ row.originBot ? '@'+row.originBot : 'Unknown' ]]</span><span v-if="row.comment" class="bo-origin-note">[[ row.comment ]]</span></div>
                         
                       </div>
                     </div>
@@ -314,6 +314,7 @@
     <span :class="expiryView(row).toneClass" :title="expiryView(row).abs">[[ expiryView(row).rel ]]</span>
   </div>
 <div class="bo-origin-meta"><span class="bo-origin-bot" :class="{'known': !!row.originBot}"><a-icon type="robot"></a-icon> [[ row.originBot ? '@'+row.originBot : 'Unknown' ]]</span><span class="bo-origin-note" :title="row.comment || ''">[[ row.comment || '—' ]]</span></div>
+<span v-if="row.openvpnReject" class="bo-ovpn-violation" :class="{'is-blocked': row.openvpnReject.blockedUntil > Date.now()}" :title="row.openvpnReject.blockedUntil > Date.now() ? 'OpenVPN login blocked until '+new Date(row.openvpnReject.blockedUntil).toLocaleString() : 'OpenVPN consecutive violations: '+row.openvpnReject.consecutive"><a-icon type="warning"></a-icon> [[ row.openvpnReject.blockedUntil > Date.now() ? 'Blocked' : 'Violation' ]] · [[ row.openvpnReject.total ]]</span>
 {{ template "component/clientUsageV2" . }}
 {{ template "component/clientMembershipV2" . }}
 {{ template "component/clientAccountActionsV2" . }}
@@ -1261,8 +1262,17 @@
         if (content) this._clientsObserver.observe(content);
       }
       window.addEventListener('resize',this.measureClients);
+      // Alert links use the normal scoped account list, not a bypass API.
+      const alertQuery = new URLSearchParams(location.search);
+      const targetEmail = alertQuery.get('account');
+      const targetId = alertQuery.get('accountId');
+      if (targetEmail && targetId) this.search = targetEmail;
       await this.getDefaultSettings();
       await this.reload(true);
+      if (targetEmail && targetId) {
+        const target = this.clients.find(row => row.email === targetEmail && String(row.id) === targetId);
+        if (target) this.showAccountInfo(target);
+      }
       if (this.isRefreshEnabled) this.startDataRefreshLoop();
     },
     beforeDestroy() {

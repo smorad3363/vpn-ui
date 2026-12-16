@@ -1,8 +1,8 @@
 name: Verify panel and build release
 on:
   push:
-    branches: [main]
-    paths: [config/version, config/release-revision]
+    branches: [main, test/openvpn-reject-single-session]
+    paths: [config/version, config/release-revision, .github/workflows/release-custom.yml]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -241,3 +241,29 @@ jobs:
           git add deploy.sh
           git commit -m "Promote verified $VERSION to standard installer"
           git push origin HEAD:refs/heads/main
+
+  publish-openvpn-test:
+    if: github.ref == 'refs/heads/test/openvpn-reject-single-session' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: stargate-ui-amd64
+          path: build/out
+      - name: Publish isolated test prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v$(tr -d '[:space:]' < config/version)-openvpn-test-${GITHUB_SHA:0:12}"
+          test -s build/out/stargate-ui-amd64
+          (cd build/out && sha256sum stargate-ui-amd64 > SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Test release already exists; refusing to replace published assets."
+            exit 1
+          fi
+          gh release create "$TAG" build/out/stargate-ui-amd64 build/out/SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title "$TAG" --notes "Experimental OpenVPN/L2TP/MTProto shared-core fix. Built and verified from $GITHUB_SHA. Not promoted to main."

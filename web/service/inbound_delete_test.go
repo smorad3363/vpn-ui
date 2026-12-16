@@ -400,3 +400,31 @@ func TestDuplicateEmailErrorWithoutHoldersIsStillTheSameSentence(t *testing.T) {
 		t.Errorf("wording changed: %q", err.Error())
 	}
 }
+
+func TestVPNDeleteDoesNotRequestCoreRestart(t *testing.T) {
+	for _, proto := range []model.Protocol{model.OPENVPN, model.L2TP} {
+		for _, byEmail := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/%t", proto, byEmail), func(t *testing.T) {
+				svc := newInboundDB(t)
+				c := testClient("remove@example.com")
+				c["enable"] = true
+				other := testClient("keep@example.com")
+				other["enable"] = true
+				in := seedTaggedInbound(t, proto, 47129, []map[string]any{c, other})
+				var restart bool
+				var err error
+				if byEmail {
+					restart, err = svc.DelInboundClientByEmail(in.Id, "remove@example.com")
+				} else {
+					restart, err = svc.DelInboundClient(in.Id, c[clientIdentityKey(proto)].(string))
+				}
+				if err != nil || restart {
+					t.Fatalf("delete requested global restart: %t %v", restart, err)
+				}
+				if got := readClients(t, in.Id); len(got) != 1 {
+					t.Fatalf("remaining clients: %d", len(got))
+				}
+			})
+		}
+	}
+}

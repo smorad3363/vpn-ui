@@ -347,7 +347,13 @@ func (a *SalesController) alerts(c *gin.Context) {
 		jsonMsg(c, "", err)
 		return
 	}
-	jsonObj(c, gin.H{"alerts": alerts, "names": names, "wallets": wallets, "droppedArchives": logger.DroppedRequestArchives(), "unreadCount": unreadCount, "archiveCount": archiveCount, "criticalUnread": criticalUnread, "page": page, "pageSize": pageSize}, nil)
+	delivery, err := service.DeliveryAlertDetails(database.GetDB(), alerts)
+	if err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	jsonObj(c, gin.H{"alerts": alerts, "deliveryDetails": delivery, "names": names, "wallets": wallets, "droppedArchives": logger.DroppedRequestArchives(), "unreadCount": unreadCount, "archiveCount": archiveCount, "criticalUnread": criticalUnread, "page": page, "pageSize": pageSize}, nil)
 }
 
 func (a *SalesController) seen(c *gin.Context) {

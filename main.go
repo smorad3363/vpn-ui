@@ -2177,7 +2177,7 @@ func openvpnAuth() {
 	}
 
 	if resp.Code == radius.CodeAccessAccept {
-		os.Exit(0) // Accept
+		os.Exit(ovpnDeferredAuth(inboundId, username))
 	}
 	os.Exit(1) // Reject
 }
@@ -2296,8 +2296,15 @@ func ovpnLeaseBlockIP(inboundId int, username, poolIP, sessionKey string) (strin
 		if oIPs := strings.Fields(strings.TrimSpace(string(oData))); len(oIPs) >= 2 {
 			oStatus := ovpnStatusIPs(fmt.Sprintf("/var/run/openvpn/status-%d-%s.log", inboundId, otherProto))
 			oLease := ovpnLeasedIPs(filepath.Join(dir, "leases-"+otherProto))
+			// A clean disconnect frees the shared single-slot budget immediately,
+			// including when the client switches between TCP and UDP before the
+			// other daemon has refreshed its status file.
+			oReleased := map[string]bool{}
+			if len(candidates) == 1 && ovpnReadStrategy(dir, proto) == "reject" {
+				oReleased = ovpnReleasedIPs(dir, otherProto)
+			}
 			for _, ip := range oIPs[1:] { // skip the mask
-				if oStatus[ip] || oLease[ip] {
+				if oLease[ip] || (oStatus[ip] && !oReleased[ip]) {
 					usedCount++
 				}
 			}
@@ -2731,6 +2738,9 @@ func openvpnConnect() {
 		ip = leased
 	}
 
+	if !ovpnUpdateSingle(inboundId, username, false) {
+		os.Exit(1)
+	}
 	secret := readRadiusSecret()
 	if secret == "" {
 		os.Exit(0)
@@ -2790,6 +2800,7 @@ func openvpnDisconnect() {
 		ip = leased
 	}
 
+	ovpnUpdateSingle(inboundId, username, true)
 	secret := readRadiusSecret()
 	if secret == "" {
 		os.Exit(0)
@@ -3139,6 +3150,8 @@ func main() {
 		runCloudflare(os.Args[2:])
 	case "openvpn-auth":
 		openvpnAuth()
+	case "openvpn-auth-wait":
+		openvpnAuthWait()
 	case "openvpn-connect":
 		openvpnConnect()
 	case "openvpn-disconnect":
