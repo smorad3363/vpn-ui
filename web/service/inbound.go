@@ -1306,6 +1306,22 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	// persisted are the same strings.
 	inbound.Settings = normalizeClientEmails(inbound.Settings)
 
+	// A new inbound may itself contain a batch of imported/API clients. Reserve
+	// their unique slots first and repair collisions before validation or storage.
+	if slotPoolProtocol(inbound.Protocol) {
+		var root map[string]any
+		if err := json.Unmarshal([]byte(inbound.Settings), &root); err != nil {
+			return inbound, false, err
+		}
+		if list, ok := root["clients"].([]any); ok && repairPoolSlots(list) {
+			blob, err := json.Marshal(root)
+			if err != nil {
+				return inbound, false, err
+			}
+			inbound.Settings = string(blob)
+		}
+	}
+
 	if err := s.validateInboundConfig(inbound); err != nil {
 		return inbound, false, err
 	}
@@ -5536,6 +5552,7 @@ func (s *InboundService) MigrateDB() {
 	s.MigrationRequirements()
 	s.MigrationSubIds()
 	s.MigrationAccountSlots()
+	s.EnsurePoolSlotIndex()
 	s.MigrationRemoveOrphanedTraffics()
 	// Move an MTProto inbound's connection modes, FakeTLS domain and device cap off its
 	// clients and onto the inbound itself. It also runs on every start (from
@@ -5556,7 +5573,7 @@ func (s *InboundService) MigrateDB() {
 // address survives a delete somewhere earlier in the list.
 //
 // Must run before the servers start, so no allocator can read a half-stamped inbound (see
-// the call in runWebServer). Idempotent: an account that already has a slot is left alone.
+// the call in runWebServer). Idempotent: unique allocations are left alone.
 func (s *InboundService) MigrationAccountSlots() {
 	db := database.GetDB()
 	var inbounds []*model.Inbound
@@ -5575,33 +5592,100 @@ func (s *InboundService) MigrationAccountSlots() {
 		if !ok {
 			continue
 		}
-		changed := false
-		for i := range clients {
-			c, ok := clients[i].(map[string]any)
-			if !ok {
-				continue
-			}
-			if v, has := c["slot"]; has {
-				if f, ok := v.(float64); ok && f >= 0 {
-					continue
-				}
-			}
-			c["slot"] = i // exactly the address it is on now
-			clients[i] = c
-			changed = true
-		}
-		if !changed {
-			continue
-		}
+		changed := repairPoolSlots(clients)
 		settings["clients"] = clients
 		modified, err := json.MarshalIndent(settings, "", "  ")
 		if err != nil {
 			continue
 		}
-		if err := db.Model(model.Inbound{}).Where("id = ?", inbound.Id).
-			Update("settings", string(modified)).Error; err != nil {
+		// Update both representations atomically. An existing normalized membership
+		// otherwise projects its stale slot back into settings on the next edit.
+		err = db.Transaction(func(tx *gorm.DB) error {
+			if changed {
+				if err := tx.Model(model.Inbound{}).Where("id = ?", inbound.Id).
+					Update("settings", string(modified)).Error; err != nil {
+					return err
+				}
+			}
+			if !tx.Migrator().HasTable(&model.AccountInbound{}) || !tx.Migrator().HasTable(&model.Account{}) {
+				return nil
+			}
+			// Also reconcile databases whose settings are already unique but whose
+			// normalized memberships still contain stale assignments.
+			want := map[string]int{}
+			for i, item := range clients {
+				if c, ok := item.(map[string]any); ok {
+					email, _ := c["email"].(string)
+					want[accountKey(email)] = entrySlotOr(c, i)
+				}
+			}
+			if err := clearChangedPoolSlots(tx, inbound.Id, want); err != nil {
+				return err
+			}
+			for i, item := range clients {
+				c, ok := item.(map[string]any)
+				if !ok {
+					continue
+				}
+				email, _ := c["email"].(string)
+				if accountKey(email) == "" {
+					continue
+				}
+				var account model.Account
+				if err := tx.Where("lower(trim(email)) = ?", accountKey(email)).First(&account).Error; err != nil {
+					if err == gorm.ErrRecordNotFound {
+						continue
+					}
+					return err
+				}
+				var membership model.AccountInbound
+				if err := tx.Where("account_id = ? AND inbound_id = ?", account.Id, inbound.Id).First(&membership).Error; err != nil {
+					if err == gorm.ErrRecordNotFound {
+						continue
+					}
+					return err
+				}
+				slot := entrySlotOr(c, i)
+				if membership.Slot != nil && *membership.Slot == slot {
+					continue
+				}
+				extra := map[string]any{}
+				if membership.Extra != "" {
+					if err := json.Unmarshal([]byte(membership.Extra), &extra); err != nil {
+						return err
+					}
+				}
+				if extra == nil {
+					extra = map[string]any{}
+				}
+				extra["slot"] = slot
+				blob, err := json.Marshal(extra)
+				if err != nil {
+					return err
+				}
+				if err := tx.Model(&model.AccountInbound{}).Where("account_id = ? AND inbound_id = ?", account.Id, inbound.Id).
+					Updates(map[string]any{"slot": slot, "extra": string(blob)}).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
 			logger.Warningf("MigrationAccountSlots - inbound %d: %v", inbound.Id, err)
 		}
+	}
+}
+
+// EnsurePoolSlotIndex runs after the repair/backfill, not during AutoMigrate:
+// legacy databases may contain duplicates which must be reconciled first.
+// NULL is intentional for poolless memberships and transient slot release.
+func (s *InboundService) EnsurePoolSlotIndex() {
+	db := database.GetDB()
+	if db == nil || !db.Migrator().HasTable(&model.AccountInbound{}) {
+		return
+	}
+	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_account_inbounds_pool_slot ON account_inbounds(inbound_id, slot) WHERE slot IS NOT NULL AND slot >= 0").Error; err != nil {
+		logger.Warningf("EnsurePoolSlotIndex - %v", err)
 	}
 }
 
