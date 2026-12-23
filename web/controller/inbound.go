@@ -1108,7 +1108,7 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 			}
 			projected = unionInboundIds(projected, touched)
 		}
-	
+
 		for _, email := range postedClientEmails(data) {
 			if err := service.RecordOperatorAccount(session.GetLoginUser(c), email); err != nil {
 				logger.Warning("recording account ownership:", err)
