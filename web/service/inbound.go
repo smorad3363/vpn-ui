@@ -1958,6 +1958,34 @@ func (s *InboundService) updateClientTraffics(tx *gorm.DB, oldInbound *model.Inb
 }
 
 func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
+	return s.AddInboundClientWithHooks(data, nil, nil)
+}
+
+// AddInboundClientWithHooks keeps the VPN create and its database projection in
+// the same critical section as other creates and pool expansion. Hooks must be
+// database-only: in particular they must never invoke live VPN reconciliation,
+// which acquires vpnClientChangesMu itself. The lock is released before the
+// controller applies firewall/routing changes. Existing service callers keep
+// the original AddInboundClient signature and behavior.
+func (s *InboundService) AddInboundClientWithHooks(data *model.Inbound, prepare func() error, afterCommit func()) (bool, error) {
+	target, terr := s.GetInbound(data.Id)
+	if terr == nil && target != nil && (target.Protocol == model.L2TP || target.Protocol == model.OPENVPN) {
+		vpnClientChangesMu.Lock()
+		defer vpnClientChangesMu.Unlock()
+	}
+	if prepare != nil {
+		if err := prepare(); err != nil {
+			return false, err
+		}
+	}
+	needRestart, err := s.addInboundClient(data, target, terr)
+	if err == nil && afterCommit != nil {
+		afterCommit()
+	}
+	return needRestart, err
+}
+
+func (s *InboundService) addInboundClient(data *model.Inbound, target *model.Inbound, terr error) (bool, error) {
 	// Before anything parses the settings: interfaceClients below is spliced into the
 	// inbound's stored JSON verbatim, so an email left untrimmed here is persisted.
 	data.Settings = normalizeClientEmails(data.Settings)
@@ -1966,13 +1994,7 @@ func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	target, terr := s.GetInbound(data.Id)
 	if terr == nil && target != nil {
-		if target.Protocol == model.L2TP || target.Protocol == model.OPENVPN {
-			// Serialize the read/append with other adds and pool expansion.
-			vpnClientChangesMu.Lock()
-			defer vpnClientChangesMu.Unlock()
-		}
 		if err := normalizeSharedVPNCredentials(clients, target.Protocol); err != nil {
 			return false, err
 		}
