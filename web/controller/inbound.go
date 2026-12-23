@@ -1054,68 +1054,76 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 	// Reserve first, create second, on purpose: a failure between the two loses the
 	// reseller balance an admin can hand back, where the other order would hand out a
 	// live account with nothing charged for it.
-	ticket, err := resellerService.PrepareClientCreate(session.GetLoginUser(c), data)
-	if err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-
-	creationStarted := time.Now().UnixMilli()
-	needRestart, err := a.inboundService.AddInboundClient(data)
-	if err != nil {
-		// The reservation paid for an account that never landed. Give it back.
-		if rerr := resellerService.Rollback(ticket); rerr != nil {
-			logger.Warning("rolling back a reseller charge whose client write failed: ", rerr)
-		}
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	// Put the account on every requested inbound and re-project, so all of them
-	// carry it before any daemon config is regenerated below.
-	//
-	// A BULK add posts many clients in one request, and postedClientEmail answers
-	// "" for all of them on purpose: there is no single account for a membership
-	// set to be about. That left the batch mirrored nowhere - every client landed
-	// in settings.clients and client_traffics, and NONE of them appeared on the
-	// Clients page, which lists the accounts layer. It self-healed on the next
-	// single-client write to the same inbound, which is what made it look like a
-	// refresh problem. The mirror is per-inbound, so one call covers the batch.
-	//
-	// A batch can name a membership SET as well, and then every account in it has
-	// to reach every inbound in the set. That is per account, not per request, so
-	// it is a loop rather than one call: ApplyMemberships projects one email onto
-	// the set and mints whatever each protocol additionally needs. The mirror runs
-	// first, so the accounts exist for it to project. Without this the Clients
-	// page's bulk-add form could offer a checklist whose extra inbounds were
-	// silently dropped.
-	// The inbounds the projection actually rewrote. A write naming ONE inbound still
-	// re-projects the account onto every inbound serving it (the account-wide fields
-	// it just changed have to reach all of them), so the reconcile below has to cover
-	// those too or a daemon keeps serving the settings JSON it no longer matches.
+	var ticket service.ChargeTicket
+	var prepared bool
+	var creationStarted int64
 	var projected []int
-	if emails := postedClientEmails(data); len(emails) > 1 {
-		a.syncInboundAccounts(data.Id)
-		if membershipsExplicit {
-			for _, email := range emails {
-				touched, merr := a.applyClientMemberships(c, email, data.Id, membershipIds, membershipsExplicit)
-				if merr != nil {
-					logger.Warning("applying client memberships for ", email, ": ", merr)
+	needRestart, err := a.inboundService.AddInboundClientWithHooks(data, func() error {
+		var prepareErr error
+		ticket, prepareErr = resellerService.PrepareClientCreate(session.GetLoginUser(c), data)
+		if prepareErr != nil {
+			return prepareErr
+		}
+		prepared = true
+		creationStarted = time.Now().UnixMilli()
+		return nil
+	}, func() {
+		// Put the account on every requested inbound and re-project, so all of them
+		// carry it before any daemon config is regenerated below.
+		//
+		// A BULK add posts many clients in one request, and postedClientEmail answers
+		// "" for all of them on purpose: there is no single account for a membership
+		// set to be about. That left the batch mirrored nowhere - every client landed
+		// in settings.clients and client_traffics, and NONE of them appeared on the
+		// Clients page, which lists the accounts layer. It self-healed on the next
+		// single-client write to the same inbound, which is what made it look like a
+		// refresh problem. The mirror is per-inbound, so one call covers the batch.
+		//
+		// A batch can name a membership SET as well, and then every account in it has
+		// to reach every inbound in the set. That is per account, not per request, so
+		// it is a loop rather than one call: ApplyMemberships projects one email onto
+		// the set and mints whatever each protocol additionally needs. The mirror runs
+		// first, so the accounts exist for it to project. Without this the Clients
+		// page's bulk-add form could offer a checklist whose extra inbounds were
+		// silently dropped.
+		// The inbounds the projection actually rewrote. A write naming ONE inbound still
+		// re-projects the account onto every inbound serving it (the account-wide fields
+		// it just changed have to reach all of them), so the reconcile below has to cover
+		// those too or a daemon keeps serving the settings JSON it no longer matches.
+		if emails := postedClientEmails(data); len(emails) > 1 {
+			a.syncInboundAccounts(data.Id)
+			if membershipsExplicit {
+				for _, email := range emails {
+					touched, merr := a.applyClientMemberships(c, email, data.Id, membershipIds, membershipsExplicit)
+					if merr != nil {
+						logger.Warning("applying client memberships for ", email, ": ", merr)
+					}
+					projected = unionInboundIds(projected, touched)
 				}
-				projected = unionInboundIds(projected, touched)
+			}
+		} else {
+			touched, merr := a.applyClientMemberships(c, postedClientEmail(data), data.Id, membershipIds, membershipsExplicit)
+			if merr != nil {
+				logger.Warning("applying client memberships: ", merr)
+			}
+			projected = unionInboundIds(projected, touched)
+		}
+
+		for _, email := range postedClientEmails(data) {
+			if err := service.RecordOperatorAccount(session.GetLoginUser(c), email); err != nil {
+				logger.Warning("recording account ownership:", err)
 			}
 		}
-	} else {
-		touched, merr := a.applyClientMemberships(c, postedClientEmail(data), data.Id, membershipIds, membershipsExplicit)
-		if merr != nil {
-			logger.Warning("applying client memberships: ", merr)
+	})
+	if err != nil {
+		// The reservation paid for an account that never landed. Give it back.
+		if prepared {
+			if rerr := resellerService.Rollback(ticket); rerr != nil {
+				logger.Warning("rolling back a reseller charge whose client write failed: ", rerr)
+			}
 		}
-		projected = unionInboundIds(projected, touched)
-	}
-
-	for _, email := range postedClientEmails(data) {
-		if err := service.RecordOperatorAccount(session.GetLoginUser(c), email); err != nil {
-			logger.Warning("recording account ownership:", err)
-		}
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
 	}
 	a.reconcileForInbounds(unionInboundIds(membershipIds, projected), needRestart)
 	service.RecordAccountSalesOrigin(currentUserId(c), data, c.Request.Host, creationStarted)

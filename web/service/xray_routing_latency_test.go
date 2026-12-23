@@ -52,12 +52,18 @@ func TestVpnRoutingRefreshDoesNotReconcileTraffic(t *testing.T) {
 }
 
 // Exercise the shared L2TP/OpenVPN creation lock with independent requests.
+// Include the account projection that previously raced with the next create.
 // This is the persistence stage, not a live network or HTTP load test.
 func TestConcurrentVpnClientCreationPersistence(t *testing.T) {
-	newInboundDB(t)
+	accounts := newAccountsDB(t)
+	accounts.MigrationAccounts()
 	for _, protocol := range []model.Protocol{model.L2TP, model.OPENVPN} {
 		t.Run(string(protocol), func(t *testing.T) {
-			in := seedTaggedInbound(t, protocol, 1701, []map[string]any{})
+			port := 1701
+			if protocol == model.OPENVPN {
+				port = 2194
+			}
+			in := seedTaggedInbound(t, protocol, port, []map[string]any{})
 			const count = 6
 			payloads := make([]*model.Inbound, count)
 			for i := range payloads {
@@ -74,7 +80,18 @@ func TestConcurrentVpnClientCreationPersistence(t *testing.T) {
 				go func(data *model.Inbound) {
 					defer wg.Done()
 					<-start
-					_, err := (&InboundService{}).AddInboundClient(data)
+					var projectionErr error
+					_, err := (&InboundService{}).AddInboundClientWithHooks(data, nil, func() {
+						clients, parseErr := (&InboundService{}).GetClients(data)
+						if parseErr != nil || len(clients) != 1 {
+							projectionErr = fmt.Errorf("invalid fixture client: %v", parseErr)
+							return
+						}
+						_, projectionErr = accounts.ApplyMembershipsFrom(clients[0].Email, in.Id, []int{in.Id}, nil, false)
+					})
+					if err == nil {
+						err = projectionErr
+					}
 					errs <- err
 				}(data)
 			}
@@ -88,6 +105,10 @@ func TestConcurrentVpnClientCreationPersistence(t *testing.T) {
 			}
 			if got := len(readClients(t, in.Id)); got != count {
 				t.Fatalf("persisted clients = %d, want %d", got, count)
+			}
+			var memberships int64
+			if err := database.GetDB().Model(&model.AccountInbound{}).Where("inbound_id = ?", in.Id).Count(&memberships).Error; err != nil || memberships != count {
+				t.Fatalf("memberships = %d, err = %v", memberships, err)
 			}
 			var rows int64
 			if err := database.GetDB().Model(&xray.ClientTraffic{}).Where("inbound_id = ?", in.Id).Count(&rows).Error; err != nil || rows != count {

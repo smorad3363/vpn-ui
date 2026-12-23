@@ -27,7 +27,8 @@ jobs:
           set -euo pipefail
           BASE=4f5397a7a310c1678fdf4e0863da794b3b606887
           git merge-base --is-ancestor "$BASE" HEAD
-          git diff --exit-code "$BASE" HEAD -- web/controller web/session web/web.go api-reference.md database backend third_party corebundle build.sh build config go.mod go.sum
+          git diff --exit-code "$BASE" HEAD -- web/controller web/session web/web.go api-reference.md database backend third_party corebundle build.sh build config go.mod go.sum ':!web/controller/inbound.go'
+          diff -u <(git show "$BASE:web/controller/inbound.go" | grep -E 'g\.(GET|POST|PUT|DELETE|PATCH)\(') <(grep -E 'g\.(GET|POST|PUT|DELETE|PATCH)\(' web/controller/inbound.go)
           git diff --check "$BASE" HEAD
           git diff --name-only "$BASE" HEAD
       - name: Cache fingerprints

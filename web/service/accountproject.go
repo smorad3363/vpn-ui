@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 
+	"github.com/mattn/go-sqlite3"
 	"gorm.io/gorm"
 )
 
@@ -1138,56 +1140,71 @@ func (s *AccountService) ApplyMembershipsFrom(email string, anchorInboundId int,
 	if len(wanted) == 0 && !explicit {
 		return nil, nil
 	}
-	var touched []int
-	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
-		// Mirror the inbound the legacy write just touched, so the account row and
-		// its first membership exist before memberships are set.
-		if anchorInboundId > 0 {
-			if err := s.SyncInboundAccounts(tx, anchorInboundId); err != nil {
-				return err
+	// SQLite WAL readers can lose their write snapshot to a different writer
+	// (for example the traffic job). Only retry the rolled-back database
+	// transaction, never a network action or a reseller reservation. Do not
+	// turn a genuine busy_timeout into another long wait for the caller.
+	deadline := time.Now().Add(250 * time.Millisecond)
+	for attempt := 0; ; attempt++ {
+		var touched []int
+		err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+			// Mirror the inbound the legacy write just touched, so the account row and
+			// its first membership exist before memberships are set.
+			if anchorInboundId > 0 {
+				if err := s.SyncInboundAccounts(tx, anchorInboundId); err != nil {
+					return err
+				}
 			}
-		}
-		account, err := s.GetAccountByEmailTx(tx, email)
-		if err != nil {
-			return err
-		}
-		if account == nil {
-			// A delete path can legitimately leave no account behind (the mirror
-			// prunes an account whose last membership went away), and a single-inbound
-			// write has nothing further to do then. An explicit membership request
-			// with no account is a real error: it named a set to apply.
-			if !explicit {
-				return nil
-			}
-			return common.NewErrorf("no account for %q after the write", email)
-		}
-		// The caller said nothing about memberships, so the SET is left exactly as it
-		// is; only the account-wide fields it just changed are pushed back out.
-		if explicit {
-			// Everything the account is on that the caller may not touch stays, so an
-			// edit can never remove a membership on someone else's inbound.
-			keep, err := s.GetMembershipInboundIds(account.Id)
+			account, err := s.GetAccountByEmailTx(tx, email)
 			if err != nil {
 				return err
 			}
-			if err := s.SetMemberships(tx, account.Id, mergeKeepSet(wanted, keep, removable)); err != nil {
+			if account == nil {
+				// A delete path can legitimately leave no account behind (the mirror
+				// prunes an account whose last membership went away), and a single-inbound
+				// write has nothing further to do then. An explicit membership request
+				// with no account is a real error: it named a set to apply.
+				if !explicit {
+					return nil
+				}
+				return common.NewErrorf("no account for %q after the write", email)
+			}
+			// The caller said nothing about memberships, so the SET is left exactly as it
+			// is; only the account-wide fields it just changed are pushed back out.
+			if explicit {
+				// Everything the account is on that the caller may not touch stays, so an
+				// edit can never remove a membership on someone else's inbound.
+				keep, err := s.GetMembershipInboundIds(account.Id)
+				if err != nil {
+					return err
+				}
+				if err := s.SetMemberships(tx, account.Id, mergeKeepSet(wanted, keep, removable)); err != nil {
+					return err
+				}
+			}
+			changed, err := s.ProjectAccount(tx, account.Id)
+			if err != nil {
 				return err
 			}
-		}
-		changed, err := s.ProjectAccount(tx, account.Id)
-		if err != nil {
-			return err
-		}
-		touched = changed
-		// Bring the mirror back in step with what the projection just wrote.
-		for _, inboundId := range changed {
-			if err := s.SyncInboundAccounts(tx, inboundId); err != nil {
-				return err
+			touched = changed
+			// Bring the mirror back in step with what the projection just wrote.
+			for _, inboundId := range changed {
+				if err := s.SyncInboundAccounts(tx, inboundId); err != nil {
+					return err
+				}
 			}
+			return nil
+		})
+		if err == nil {
+			return touched, nil
 		}
-		return nil
-	})
-	return touched, err
+		var sqliteErr sqlite3.Error
+		delay := time.Duration(10<<attempt) * time.Millisecond
+		if attempt >= 3 || !errors.As(err, &sqliteErr) || sqliteErr.Code != sqlite3.ErrBusy || time.Now().Add(delay).After(deadline) {
+			return nil, err
+		}
+		time.Sleep(delay)
+	}
 }
 
 // SaveAccountWithoutInbound writes the account one posted client entry describes,
