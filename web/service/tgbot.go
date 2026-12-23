@@ -53,7 +53,8 @@ var (
 
 	botHandler  *th.BotHandler
 	adminIds    []int64
-	isRunning   bool
+	isRunning   bool // long-polling receiver state
+	botReady    bool // outbound transport is initialized (also in send-only mode)
 	hostname    string
 	hashStorage *global.HashStorage
 
@@ -260,6 +261,17 @@ func (t *Tgbot) Start(i18nFS embed.FS) error {
 	if err != nil {
 		logger.Error("Failed to initialize Telegram bot API:", err)
 		return err
+	}
+
+	tgBotMutex.Lock()
+	botReady = true
+	tgBotMutex.Unlock()
+
+	// Shared notification/backup bots must have at most one polling receiver.
+	// The outbound transport remains initialized even when polling is disabled.
+	if telegramSendOnly() {
+		logger.Info("Telegram bot started in send-only mode (polling disabled)")
+		return nil
 	}
 
 	t.trySetBotCommands(bot)
@@ -495,11 +507,12 @@ func (t *Tgbot) SendExpiryReminders() {
 	}
 }
 
-// IsRunning checks if the Telegram bot is currently running.
+// IsRunning reports whether the outbound Telegram transport is available.
+// A send-only instance must still run backup, report and notification jobs.
 func (t *Tgbot) IsRunning() bool {
 	tgBotMutex.Lock()
 	defer tgBotMutex.Unlock()
-	return isRunning
+	return botReady
 }
 
 // SetHostname sets the hostname for the bot.
@@ -533,6 +546,7 @@ func StopBot() {
 	handler := botHandler
 	botHandler = nil
 	isRunning = false
+	botReady = false
 	tgBotMutex.Unlock()
 
 	if handler != nil {
@@ -575,6 +589,9 @@ func (t *Tgbot) decodeQuery(query string) (string, error) {
 
 // OnReceive starts the message receiving loop for the Telegram bot.
 func (t *Tgbot) OnReceive() {
+	if telegramSendOnly() {
+		return
+	}
 	params := telego.GetUpdatesParams{
 		Timeout: 20, // Reduced timeout to detect connection issues faster
 	}
@@ -3482,7 +3499,7 @@ func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
 
 // SendMsgToTgbot sends a message to the Telegram bot with optional reply markup.
 func (t *Tgbot) SendMsgToTgbot(chatId int64, msg string, replyMarkup ...telego.ReplyMarkup) {
-	if !isRunning {
+	if !t.IsRunning() {
 		return
 	}
 
