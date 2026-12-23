@@ -176,6 +176,15 @@ func applySshOutboundsWith(config *xray.Config, tunnels []SshOutboundConfig) err
 
 // GetXrayConfig retrieves and builds the Xray configuration from settings and inbounds.
 func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
+	return s.buildXrayConfig(true)
+}
+
+// A live routing refresh only publishes RouterConfig, not the generated inbound
+// or outbound graph. Do not run a global traffic/lifecycle write transaction
+// under the shared VPN and Xray locks on every client mutation. The periodic
+// traffic job continues enforcing quotas and expiry; full start/restart keeps
+// the existing pre-build reconciliation.
+func (s *XrayService) buildXrayConfig(reconcileTraffic bool) (*xray.Config, error) {
 	templateConfig, err := s.settingService.GetXrayConfigTemplate()
 	if err != nil {
 		return nil, err
@@ -208,7 +217,9 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		logger.Warning("could not synthesize the VPN client outbounds:", err)
 	}
 
-	s.inboundService.AddTraffic(nil, nil)
+	if reconcileTraffic {
+		s.inboundService.AddTraffic(nil, nil)
+	}
 
 	inbounds, err := s.inboundService.GetAllInbounds()
 	if err != nil {
@@ -583,7 +594,7 @@ func (s *XrayService) RefreshVpnRouting() error {
 	if !s.IsXrayRunning() {
 		return nil
 	}
-	config, err := s.GetXrayConfig()
+	config, err := s.buildXrayConfig(false)
 	if err != nil {
 		return err
 	}
