@@ -1,6 +1,7 @@
 package sub
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -66,5 +67,28 @@ func TestManualConnectionPSKUsesActiveAuthMode(t *testing.T) {
 		if !ok || got != want {
 			t.Errorf("%s with %s: got %+v (%t), want %+v", tc.protocol, tc.settings, got, ok, want)
 		}
+	}
+}
+
+func TestL2TPTextFallbackAndPageLogin(t *testing.T) {
+	newSubTestDB(t)
+	client := subClient("label", "sub-test")
+	client["id"] = "vpn-login"
+	client["password"] = "a@b#c"
+	seedSubInbound(t, model.L2TP, 1701, "L2TP", client)
+	s := subSvc()
+	links, _, _, err := s.GetSubs("sub-test", "vpn.example.com")
+	if err != nil || len(links) != 1 {
+		t.Fatalf("expected one display card, count=%d err=%v", len(links), err)
+	}
+	u, err := url.Parse(links[0])
+	if err != nil || u.Scheme != "trojan" || u.Host != "vpn.example.com:1701" ||
+		u.User.Username() != "a@b#c" || u.Fragment != "L2TP user=vpn-login pass=a@b#c" {
+		t.Fatal("incorrect L2TP card or URL escaping")
+	}
+	page, err := s.loadSubscription("sub-test", "vpn.example.com", true)
+	if err != nil || len(page.links) != 0 || len(page.connections) != 1 ||
+		page.connections[0].Username != "vpn-login" {
+		t.Fatal("expected only manual settings with the VPN login on the HTML page")
 	}
 }

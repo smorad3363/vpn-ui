@@ -137,6 +137,7 @@ func (s *SubService) loadSubscription(subId, host string, includeConnections boo
 	s = s.forResponse()
 	s.address = host
 	var sub subscriptionContent
+	var l2tpCards []string
 	usage := newSubUsage()
 	inbounds, err := s.getInboundsBySubId(subId)
 	if err != nil {
@@ -176,14 +177,22 @@ func (s *SubService) loadSubscription(subId, host string, includeConnections boo
 			if link := s.getLink(inbound, client.Email); link != "" {
 				sub.links = append(sub.links, link)
 			}
-			if includeConnections {
+			if includeConnections || inbound.Protocol == model.L2TP {
 				if connection, ok := s.manualConnection(inbound, client); ok {
-					sub.connections = append(sub.connections, connection)
+					if includeConnections {
+						sub.connections = append(sub.connections, connection)
+					} else if card := connection.l2tpCard(); card != "" {
+						l2tpCards = append(l2tpCards, card)
+					}
 				}
 			}
 		}
 	}
 
+	// Keep native links unchanged for mixed subscriptions.
+	if len(sub.links) == 0 {
+		sub.links = l2tpCards
+	}
 	sub.lastOnline = usage.lastOnline
 	sub.traffic = usage.result()
 	return sub, nil

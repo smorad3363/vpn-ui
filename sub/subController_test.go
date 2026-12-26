@@ -1,12 +1,14 @@
 package sub
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"testing"
 
@@ -29,6 +31,7 @@ func TestCredentialVPNSubscriptionAndExport(t *testing.T) {
 	}
 	enabled := subClient(email, subID)
 	enabled["password"] = password
+	enabled["id"] = "vpn-login"
 	disabled := subClient("disabled-client", subID)
 	disabled["enable"] = false
 	other := subClient("other-client", "other-sub")
@@ -53,9 +56,19 @@ func TestCredentialVPNSubscriptionAndExport(t *testing.T) {
 	url := "http://" + host + subPath + subID
 	raw := httptest.NewRecorder()
 	router.ServeHTTP(raw, httptest.NewRequest(http.MethodGet, url, nil))
-	if raw.Code != http.StatusOK || raw.Body.Len() != 0 ||
+	if raw.Code != http.StatusOK || raw.Body.Len() == 0 ||
 		!strings.Contains(raw.Header().Get("Subscription-Userinfo"), fmt.Sprintf("total=%d", gb)) {
 		t.Fatalf("raw response: HTTP %d, %q, usage %q", raw.Code, raw.Body.String(), raw.Header().Get("Subscription-Userinfo"))
+	}
+
+	body := strings.TrimSpace(raw.Body.String())
+	if decoded, err := base64.StdEncoding.DecodeString(body); err == nil {
+		body = strings.TrimSpace(string(decoded))
+	}
+	card, err := neturl.Parse(body)
+	if err != nil || card.Scheme != "trojan" || card.User.Username() != password ||
+		card.Fragment != "L2TP/IPsec user=vpn-login pass="+password+" psk=shared-key" {
+		t.Fatal("expected one escaped L2TP/IPsec credential card")
 	}
 
 	page := httptest.NewRecorder()
@@ -67,7 +80,7 @@ func TestCredentialVPNSubscriptionAndExport(t *testing.T) {
 	}
 	pageHTML := page.Body.String()
 	visibleValues := html.UnescapeString(pageHTML)
-	for _, value := range []string{"L2TP/IPsec", host, fmt.Sprintf(">%d<", port), email, "shared-key", password} {
+	for _, value := range []string{"L2TP/IPsec", host, fmt.Sprintf(">%d<", port), "vpn-login", "shared-key", password} {
 		if !strings.Contains(visibleValues, value) {
 			t.Errorf("subscription page missing %q", value)
 		}
@@ -85,7 +98,7 @@ func TestCredentialVPNSubscriptionAndExport(t *testing.T) {
 	if len(files) != 1 || files[0].Name != "connection-details.txt" {
 		t.Fatalf("want only the manual settings export, got %+v", files)
 	}
-	want := fmt.Sprintf("L2TP/IPsec (Manual VPN)\nHost = %s\nPort = %d\nUsername = %s\nPassword = %s\nPSK = shared-key\n", host, port, email, password)
+	want := fmt.Sprintf("L2TP/IPsec (Manual VPN)\nHost = %s\nPort = %d\nUsername = %s\nPassword = %s\nPSK = shared-key\n", host, port, "vpn-login", password)
 	if files[0].Content != want {
 		t.Errorf("manual settings export = %q, want %q", files[0].Content, want)
 	}

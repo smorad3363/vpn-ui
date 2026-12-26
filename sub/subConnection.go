@@ -1,6 +1,9 @@
 package sub
 
 import (
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/goccy/go-json"
@@ -20,9 +23,16 @@ type manualConnection struct {
 
 // These protocols take manual setup values and have no share URI.
 func (s *SubService) manualConnection(inbound *model.Inbound, client model.Client) (manualConnection, bool) {
+	username := client.Email
 	var protocol, psk string
 	switch inbound.Protocol {
 	case model.L2TP:
+		// The inbound ID field holds the VPN login. Email identifies the account.
+		if strings.TrimSpace(client.ID) != "" {
+			username = client.ID
+		} else if strings.TrimSpace(client.VpnUsername) != "" {
+			username = client.VpnUsername
+		}
 		protocol = "L2TP"
 		var settings struct {
 			IPsecEnable bool   `json:"ipsecEnable"`
@@ -66,8 +76,27 @@ func (s *SubService) manualConnection(inbound *model.Inbound, client model.Clien
 		Remark:   inbound.Remark,
 		Host:     service.SalesEndpoint(inbound.Id, client.Email, host),
 		Port:     inbound.Port,
-		Username: client.Email,
+		Username: username,
 		Password: client.Password,
 		PSK:      psk,
 	}, true
+}
+
+// l2tpCard follows the upstream display convention for text consumers.
+// It is a credential card, never a native Trojan outbound.
+func (c manualConnection) l2tpCard() string {
+	if c.Host == "" || c.Port <= 0 || c.Username == "" || c.Password == "" {
+		return ""
+	}
+	label := c.Protocol + " user=" + c.Username + " pass=" + c.Password
+	if c.PSK != "" {
+		label += " psk=" + c.PSK
+	}
+	u := url.URL{
+		Scheme:   "trojan",
+		User:     url.User(c.Password),
+		Host:     net.JoinHostPort(strings.Trim(c.Host, "[]"), strconv.Itoa(c.Port)),
+		Fragment: label,
+	}
+	return u.String()
 }
