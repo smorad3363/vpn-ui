@@ -89,8 +89,20 @@ fi
 # apk archives. Point pkg-config at our static GnuTLS in /usr/local and force
 # --static so gnutls.pc emits its whole transitive static graph (nettle/gmp/…).
 cd /tmp
-wget -q "https://www.infradead.org/ocserv/download/ocserv-${OCSERV_VER}.tar.xz" \
-  || wget -q "https://ftp.infradead.org/pub/ocserv/ocserv-${OCSERV_VER}.tar.xz"
+archive="ocserv-${OCSERV_VER}.tar.xz"
+rm -f "$archive"
+for base in https://www.infradead.org/ocserv/download https://distcache.FreeBSD.org/ports-distfiles https://sources.openwrt.org https://ftp.infradead.org/pub/ocserv; do
+  echo "Fetching $archive from $base"
+  if wget -nv -T 25 -t 2 -O "$archive.part" "$base/$archive" &&
+     xz -t "$archive.part"; then
+    if [ "$OCSERV_VER" = 1.3.0 ]; then
+      echo "5c562c3ea1032065ef43d6075e5722f94ce6a7a780d6a2b4c6d54c1ce3921965  $archive.part" | sha256sum -c - || continue
+    fi
+    mv "$archive.part" "$archive"
+    break
+  fi
+done
+[ -s "$archive" ] || { echo "Failed to fetch verified $archive" >&2; exit 1; }
 tar xf "ocserv-${OCSERV_VER}.tar.xz"
 cd "ocserv-${OCSERV_VER}"
 
