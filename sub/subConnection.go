@@ -68,6 +68,25 @@ func (s *SubService) manualConnection(inbound *model.Inbound, client model.Clien
 	case "", "0.0.0.0", "::", "::0":
 		host = s.address
 	}
+	port := inbound.Port
+	// A manual L2TP card must advertise the configured connection endpoint,
+	// not the subscription request host (which may be a separate web server).
+	if inbound.Protocol == model.L2TP {
+		var settings struct {
+			ExternalProxy []model.ClientExternalProxy `json:"externalProxy"`
+		}
+		if json.Unmarshal([]byte(inbound.Settings), &settings) == nil {
+			for _, endpoint := range settings.ExternalProxy {
+				if dest := strings.TrimSpace(endpoint.Dest); dest != "" {
+					host = dest
+					if endpoint.Port > 0 && endpoint.Port <= 65535 {
+						port = endpoint.Port
+					}
+					break
+				}
+			}
+		}
+	}
 	if strings.TrimSpace(psk) == "" {
 		psk = ""
 	}
@@ -75,7 +94,7 @@ func (s *SubService) manualConnection(inbound *model.Inbound, client model.Clien
 		Protocol: protocol,
 		Remark:   inbound.Remark,
 		Host:     service.SalesEndpoint(inbound.Id, client.Email, host),
-		Port:     inbound.Port,
+		Port:     port,
 		Username: username,
 		Password: client.Password,
 		PSK:      psk,

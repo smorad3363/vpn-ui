@@ -92,3 +92,25 @@ func TestL2TPTextFallbackAndPageLogin(t *testing.T) {
 		t.Fatal("expected only manual settings with the VPN login on the HTML page")
 	}
 }
+
+func TestL2TPManualConnectionUsesAdvertisedEndpoint(t *testing.T) {
+	s := subSvc()
+	s.address = "subscription.example.com"
+	inbound := &model.Inbound{
+		Protocol: model.L2TP, Port: 1701, Listen: "0.0.0.0",
+		Settings: `{"ipsecEnable":true,"externalProxy":[{"dest":""},{"dest":"vpn.example.com","port":21701}]}`,
+	}
+	conn, ok := s.manualConnection(inbound, model.Client{Email: "account", ID: "login", Password: "password"})
+	if !ok || conn.Host != "vpn.example.com" || conn.Port != 21701 {
+		t.Fatalf("unexpected advertised L2TP endpoint: %s:%d", conn.Host, conn.Port)
+	}
+	card, err := url.Parse(conn.l2tpCard())
+	if err != nil || card.Host != "vpn.example.com:21701" {
+		t.Fatal("L2TP card did not use configured endpoint")
+	}
+	inbound.Settings = `{"externalProxy":[{"dest":""}]}`
+	conn, ok = s.manualConnection(inbound, model.Client{Email: "account"})
+	if !ok || conn.Host != "subscription.example.com" || conn.Port != 1701 {
+		t.Fatal("L2TP fallback endpoint changed")
+	}
+}
